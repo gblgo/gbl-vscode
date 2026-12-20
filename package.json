@@ -26,7 +26,9 @@
     "onDebugResolve:go",
     "onDebugDynamicConfigurations:go"
   ],
-  "extensionDependencies": ["golang.Go"],
+  "extensionDependencies": [
+    "golang.Go"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
@@ -91,7 +93,9 @@
         },
         "gbl.buildTags": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": [],
           "scope": "resource",
           "description": "Go build tags used consistently for route checks, application commands, test discovery and debugging."
@@ -102,7 +106,9 @@
       {
         "path": "./syntaxes/gbl.tmLanguage.json",
         "scopeName": "source.go.gbl",
-        "injectTo": ["source.go"]
+        "injectTo": [
+          "source.go"
+        ]
       }
     ],
     "snippets": [
@@ -120,6 +126,7 @@
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "4.1.1",
     "typescript": "^5.3.0"
   }
 }
