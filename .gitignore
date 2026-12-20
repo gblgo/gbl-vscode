@@ -4,3 +4,4 @@ node_modules
 .npm-cache/
 *.vsix
 .DS_Store
+.idea
