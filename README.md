@@ -136,6 +136,19 @@ Use `pnpm run watch` during development. Launch VS Code with
 `code --extensionDevelopmentPath=<absolute-plugin-directory> <application-directory>`
 to use the extension in an Extension Development Host.
 
+## GitHub Actions publishing
+
+The `publish.yml` workflow uses Node.js 24 and the pnpm version declared in
+`packageManager`. Manual runs only build a downloadable VSIX artifact. Publishing
+an official, non-prerelease GitHub Release also publishes that same artifact to
+the VS Code Marketplace. Release tags must be `v<package.json version>`.
+
+Before publishing, configure a Trusted Publishing policy for Marketplace publisher
+`gbl-vscode`: select the GitHub owner and repository hosting this workflow, set the
+workflow filename to `publish.yml`, and leave the environment empty. No Marketplace
+PAT is needed. Draft releases, prereleases, commits and tag pushes do not publish
+the extension.
+
 ## License
 
 MIT
