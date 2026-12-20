@@ -27,7 +27,9 @@ In a Go line comment above a handler:
 - Undo, redo and deletion do not automatically insert a directive.
 
 Supported directives and their quoted arguments are highlighted inside line
-comments. Full handler snippets use `gblGet`, `gblPost`, `gblPut`, `gblPatch`,
+comments with theme-aware editor decorations, even when Go semantic highlighting
+classifies them as comments. Other Go semantic highlighting remains unchanged.
+Full handler snippets use `gblGet`, `gblPost`, `gblPut`, `gblPatch`,
 `gblDelete`, `gblHead` and `gblOptions`; metadata snippets use `gblScan` and
 `gblGroup`. These prefixes do not conflict with the annotation dropdown.
 

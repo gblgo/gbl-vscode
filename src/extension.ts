@@ -6,6 +6,7 @@ import { Project, ProcessOptions, registerTesting } from './testing';
 const cliPackage = 'github.com/gblgo/gbl/cmd/gbl';
 const framework = 'github.com/gblgo/gbl';
 const routeTypes = ['Get', 'Post', 'Put', 'Patch', 'Delete', 'Head', 'Options'];
+const goCommentsAndLiterals = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|`[^`]*(?:`|$)/g;
 let output: vscode.OutputChannel;
 let statusBar: vscode.StatusBarItem;
 let disposed = false;
@@ -27,6 +28,7 @@ export function activate(context: vscode.ExtensionContext) {
     diagnostics = vscode.languages.createDiagnosticCollection('gbl');
     context.subscriptions.push(output, statusBar, diagnostics);
     statusBar.show();
+    registerAnnotationHighlighting(context);
 
     for (const [command, action] of [
         ['gbl.install', undefined], ['gbl.run', 'run'], ['gbl.debug', 'debug'],
@@ -433,14 +435,57 @@ async function checkRoutes(project: Project, notify = false) {
     }
 }
 
+function registerAnnotationHighlighting(context: vscode.ExtensionContext) {
+    // Decorations preserve directive colors over semantic comment tokens.
+    const annotation = vscode.window.createTextEditorDecorationType({
+        color: new vscode.ThemeColor('symbolIcon.functionForeground'),
+        rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed
+    });
+    const argument = vscode.window.createTextEditorDecorationType({
+        color: new vscode.ThemeColor('debugTokenExpression.string'),
+        rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed
+    });
+    const update = (document: vscode.TextDocument) => {
+        const editors = vscode.window.visibleTextEditors.filter(editor => editor.document === document);
+        if (document.languageId !== 'go' || !editors.length) { return; }
+        const names: vscode.Range[] = [];
+        const paths: vscode.Range[] = [];
+        const range = (start: number, length: number) => new vscode.Range(document.positionAt(start), document.positionAt(start + length));
+        for (const token of document.getText().matchAll(goCommentsAndLiterals)) {
+            const directive = /^\/\/[ \t]*(@(?:Get|Post|Put|Patch|Delete|Head|Options|Scan|Group))\b/.exec(token[0]);
+            if (!directive) { continue; }
+            const end = token.index! + directive[0].length;
+            names.push(range(end - directive[1].length, directive[1].length));
+            const tail = token[0].slice(directive[0].length);
+            const open = /^[ \t]*\(/.exec(tail);
+            if (!open) { continue; }
+            for (const quoted of tail.slice(open[0].length).matchAll(/"(?:\\[^\r\n]|[^"\\\r\n])*"|\)/g)) {
+                if (quoted[0] === ')') { break; }
+                paths.push(range(end + open[0].length + quoted.index!, quoted[0].length));
+            }
+        }
+        for (const editor of editors) {
+            editor.setDecorations(annotation, names);
+            editor.setDecorations(argument, paths);
+        }
+    };
+    const refresh = (editors: readonly vscode.TextEditor[]) => {
+        for (const document of new Set(editors.map(editor => editor.document))) { update(document); }
+    };
+    context.subscriptions.push(annotation, argument,
+        vscode.window.onDidChangeVisibleTextEditors(refresh),
+        vscode.workspace.onDidChangeTextDocument(event => { update(event.document); })
+    );
+    refresh(vscode.window.visibleTextEditors);
+}
+
 function annotationContext(document: vscode.TextDocument, position: vscode.Position) {
     const line = document.lineAt(position.line).text;
     const prefix = /^\s*\/\/\s*@([A-Za-z]*)$/.exec(line.slice(0, position.character));
     if (!prefix || /_test\.go$/.test(document.fileName)) { return undefined; }
     const slash = document.offsetAt(new vscode.Position(position.line, line.indexOf('//')));
-    const tokens = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|`[^`]*(?:`|$)/g;
     let comment = false;
-    for (const token of document.getText().matchAll(tokens)) {
+    for (const token of document.getText().matchAll(goCommentsAndLiterals)) {
         if (token.index === slash && token[0].startsWith('//')) { comment = true; break; }
         if (token.index! > slash) { break; }
     }
