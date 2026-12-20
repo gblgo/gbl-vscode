@@ -3,8 +3,11 @@ import * as path from 'path';
 import * as cp from 'child_process';
 import { Project, ProcessOptions, registerTesting } from './testing';
 
-const cliPackage = 'github.com/gblgo/gbl/cmd/gbl';
 const framework = 'github.com/gblgo/gbl';
+const cliPackage = `${framework}/cmd/gbl`;
+const missingCLIError = `no required module provides package ${cliPackage}; to add it:\n\tgo get ${cliPackage}`;
+const missingCLIErrors = [missingCLIError, missingCLIError.replace('\n', '\r\n')];
+const frameworkDependencyHint = `WARN GBL framework dependency is missing or does not include the CLI.\nTo add it: go get ${framework}`;
 const routeTypes = ['Get', 'Post', 'Put', 'Patch', 'Delete', 'Head', 'Options'];
 const goCommentsAndLiterals = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|`[^`]*(?:`|$)/g;
 let output: vscode.OutputChannel;
@@ -23,12 +26,13 @@ let diagnostics: vscode.DiagnosticCollection;
 
 export function activate(context: vscode.ExtensionContext) {
     disposed = false;
-    output = vscode.window.createOutputChannel('GBL');
+    output = vscode.window.createOutputChannel('GBL', 'log');
     statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     diagnostics = vscode.languages.createDiagnosticCollection('gbl');
     context.subscriptions.push(output, statusBar, diagnostics);
     statusBar.show();
     registerAnnotationHighlighting(context);
+    registerWarningHighlighting(context);
 
     for (const [command, action] of [
         ['gbl.install', undefined], ['gbl.run', 'run'], ['gbl.debug', 'debug'],
@@ -161,6 +165,44 @@ function invalidate() {
     diagnostics.clear();
 }
 
+function registerWarningHighlighting(context: vscode.ExtensionContext) {
+    const warning = vscode.window.createTextEditorDecorationType({
+        color: new vscode.ThemeColor('editorWarning.foreground'),
+        rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed
+    });
+    const channelPrefix = `extension-output-${context.extension.id}-`;
+    const update = (document: vscode.TextDocument) => {
+        if (document.uri.scheme !== 'output' || !document.uri.path.startsWith(channelPrefix) ||
+            !document.uri.path.endsWith(`-${output.name}`)) { return; }
+        const editors = vscode.window.visibleTextEditors.filter(editor => editor.document === document);
+        if (!editors.length) { return; }
+        const ranges: vscode.Range[] = [];
+        for (let line = 0; line < document.lineCount; line++) {
+            const match = /^(?:[\d:.\- ]+)?(?:go:\s*)?(WARN)(?=\s|$)/i.exec(document.lineAt(line).text);
+            if (match) {
+                const start = match[0].length - match[1].length;
+                ranges.push(new vscode.Range(line, start, line, start + match[1].length));
+            }
+        }
+        for (const editor of editors) { editor.setDecorations(warning, ranges); }
+    };
+    const refresh = (editors: readonly vscode.TextEditor[]) => {
+        for (const document of new Set(editors.map(editor => editor.document))) { update(document); }
+    };
+    context.subscriptions.push(warning,
+        vscode.window.onDidChangeVisibleTextEditors(refresh),
+        vscode.workspace.onDidChangeTextDocument(event => { update(event.document); })
+    );
+    refresh(vscode.window.visibleTextEditors);
+}
+
+function formatFrameworkError(message: string): string {
+    for (const diagnostic of missingCLIErrors) {
+        message = message.split(diagnostic).join(frameworkDependencyHint);
+    }
+    return message;
+}
+
 async function run(cwd: string, args: string[], options: ProcessOptions = {}): Promise<string> {
     if (!vscode.workspace.isTrusted || disposed) { throw new vscode.CancellationError(); }
     if (options.token?.isCancellationRequested) { throw new vscode.CancellationError(); }
@@ -169,9 +211,23 @@ async function run(cwd: string, args: string[], options: ProcessOptions = {}): P
             cwd, env: { ...process.env, ...options.env }, windowsHide: true,
             detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe']
         });
-        let stdout = '', stderr = '', failure: Error | undefined;
+        let stdout = '', stderr = '', pendingStderr = '', failure: Error | undefined;
         child.stdout.setEncoding('utf8');
         child.stderr.setEncoding('utf8');
+        const appendStderr = (text: string, flush = false) => {
+            const message = formatFrameworkError(pendingStderr + text);
+            let keep = 0;
+            if (!flush) {
+                for (const diagnostic of missingCLIErrors) {
+                    for (let length = Math.min(message.length, diagnostic.length - 1); length > keep; length--) {
+                        if (message.endsWith(diagnostic.slice(0, length))) { keep = length; break; }
+                    }
+                }
+            }
+            const end = message.length - keep;
+            if (end) { output.append(message.slice(0, end)); }
+            pendingStderr = message.slice(end);
+        };
         const stop = () => {
             if (!child.pid) { return; }
             if (process.platform === 'win32') {
@@ -193,14 +249,15 @@ async function run(cwd: string, args: string[], options: ProcessOptions = {}): P
         });
         child.stderr.on('data', (text: string) => {
             if (stderr.length < 1024 * 1024) { stderr += text; }
-            if (!options.quiet) { output.append(text); }
+            if (!options.quiet) { appendStderr(text); }
         });
         child.on('error', error => { cancellation?.dispose(); reject(error); });
         child.on('close', code => {
             cancellation?.dispose();
+            if (!options.quiet) { appendStderr('', true); }
             if (options.token?.isCancellationRequested) { reject(new vscode.CancellationError()); }
             else if (failure) { reject(failure); }
-            else if (code !== 0) { reject(new Error(stderr.trim() || `go ${args.join(' ')} failed (${code}).`)); }
+            else if (code !== 0) { reject(new Error(formatFrameworkError(stderr).trim() || `go ${args.join(' ')} failed (${code}).`)); }
             else { resolve(stdout); }
         });
     });
