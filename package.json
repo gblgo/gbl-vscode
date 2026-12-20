@@ -5,6 +5,11 @@
   "version": "0.1.0",
   "packageManager": "pnpm@12.16.1",
   "publisher": "gbl-vscode",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gblgo/gbl-vscode.git"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
