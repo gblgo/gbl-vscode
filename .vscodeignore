@@ -1,5 +1,7 @@
 .vscode/**
 .vscode-test/**
+.github/**
+.idea/**
 src/**
 .gitignore
 .yarnrc
@@ -11,4 +13,5 @@ vsc-extension-quickstart.md
 node_modules/**
 .npm-cache/**
 pnpm-lock.yaml
+pnpm-workspace.yaml
 **/*.vsix
