@@ -1,0 +1,120 @@
+{
+  "name": "gbl-vscode",
+  "displayName": "GBL - Grand Blue Lore",
+  "description": "VS Code integration for GBL framework - annotation-based Go web framework",
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.16.1",
+  "publisher": "gblgo",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Other"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/go.mod",
+    "workspaceContains:**/*.go",
+    "onLanguage:go",
+    "onDebugInitialConfigurations:go",
+    "onDebugResolve:go",
+    "onDebugDynamicConfigurations:go"
+  ],
+  "extensionDependencies": ["golang.Go"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Annotation suggestions are available; GBL processes and debugging require workspace trust."
+    },
+    "virtualWorkspaces": false
+  },
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "gbl.install",
+        "title": "GBL: Initialize or Update Launcher"
+      },
+      {
+        "command": "gbl.checkRoutes",
+        "title": "GBL: Check Routes"
+      },
+      {
+        "command": "gbl.run",
+        "title": "GBL: Run Application",
+        "icon": "$(play)"
+      },
+      {
+        "command": "gbl.debug",
+        "title": "GBL: Debug Application",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "gbl.test",
+        "title": "GBL: Run Tests",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "gbl.build",
+        "title": "GBL: Build Application",
+        "icon": "$(package)"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "gbl.run",
+          "when": "resourceLangId == go && gbl:isGblProject",
+          "group": "navigation@1"
+        },
+        {
+          "command": "gbl.debug",
+          "when": "resourceLangId == go && gbl:isGblProject",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "GBL",
+      "properties": {
+        "gbl.applicationDirectory": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Main package directory relative to the workspace folder. Empty discovers main packages and lets you choose when needed."
+        },
+        "gbl.buildTags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "resource",
+          "description": "Go build tags used consistently for route checks, application commands, test discovery and debugging."
+        }
+      }
+    },
+    "grammars": [
+      {
+        "path": "./syntaxes/gbl.tmLanguage.json",
+        "scopeName": "source.go.gbl",
+        "injectTo": ["source.go"]
+      }
+    ],
+    "snippets": [
+      {
+        "language": "go",
+        "path": "./snippets/gbl.json"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "pnpm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.3.0"
+  }
+}

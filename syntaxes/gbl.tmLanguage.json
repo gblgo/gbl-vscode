@@ -1,0 +1,96 @@
+{
+  "scopeName": "source.go.gbl",
+  "injectionSelector": "L:source.go comment.line.double-slash.go",
+  "patterns": [
+    {
+      "include": "#gbl-annotations"
+    }
+  ],
+  "repository": {
+    "gbl-annotations": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.gbl.annotation.route",
+          "begin": "(?<=//)[ \\t]*(@(?:Get|Post|Put|Patch|Delete|Head|Options))\\b[ \\t]*(\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.tag.gbl"
+            },
+            "2": {
+              "name": "punctuation.definition.parameters.begin.gbl"
+            }
+          },
+          "end": "(\\))|(?=\\r?$)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.parameters.end.gbl"
+            }
+          },
+          "patterns": [
+            {
+              "name": "string.quoted.double.gbl.route-path",
+              "match": "\"(?:\\\\[^\\r\\n]|[^\"\\\\\\r\\n])*\""
+            }
+          ]
+        },
+        {
+          "name": "comment.line.double-slash.gbl.annotation.scan",
+          "begin": "(?<=//)[ \\t]*(@Scan)\\b[ \\t]*(\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.tag.gbl"
+            },
+            "2": {
+              "name": "punctuation.definition.parameters.begin.gbl"
+            }
+          },
+          "end": "(\\))|(?=\\r?$)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.parameters.end.gbl"
+            }
+          },
+          "patterns": [
+            {
+              "name": "string.quoted.double.gbl.scan-pattern",
+              "match": "\"(?:\\\\[^\\r\\n]|[^\"\\\\\\r\\n])*\""
+            }
+          ]
+        },
+        {
+          "name": "comment.line.double-slash.gbl.annotation.group",
+          "begin": "(?<=//)[ \\t]*(@Group)\\b[ \\t]*(\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.tag.gbl"
+            },
+            "2": {
+              "name": "punctuation.definition.parameters.begin.gbl"
+            }
+          },
+          "end": "(\\))|(?=\\r?$)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.parameters.end.gbl"
+            }
+          },
+          "patterns": [
+            {
+              "name": "string.quoted.double.gbl.group-prefix",
+              "match": "\"(?:\\\\[^\\r\\n]|[^\"\\\\\\r\\n])*\""
+            }
+          ]
+        },
+        {
+          "name": "comment.line.double-slash.gbl.annotation",
+          "match": "(?<=//)[ \\t]*(@(?:Get|Post|Put|Patch|Delete|Head|Options|Scan|Group))\\b",
+          "captures": {
+            "1": {
+              "name": "entity.name.tag.gbl"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

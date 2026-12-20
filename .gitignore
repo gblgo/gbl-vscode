@@ -1,0 +1,6 @@
+out
+node_modules
+.vscode-test/
+.npm-cache/
+*.vsix
+.DS_Store

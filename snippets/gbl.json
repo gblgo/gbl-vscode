@@ -1,0 +1,87 @@
+{
+  "GBL Get Route": {
+    "prefix": "gblGet",
+    "body": [
+      "// @Get(\"${1:/path}\")",
+      "func ${2:Handler}(${3:c *gbl.Context}) ${4:string} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "gblGet: Insert a complete GET route handler"
+  },
+  "GBL Post Route": {
+    "prefix": "gblPost",
+    "body": [
+      "// @Post(\"${1:/path}\")",
+      "func ${2:Handler}(${3:c *gbl.Context}) ${4:string} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "gblPost: Insert a complete POST route handler"
+  },
+  "GBL Put Route": {
+    "prefix": "gblPut",
+    "body": [
+      "// @Put(\"${1:/path}\")",
+      "func ${2:Handler}(${3:c *gbl.Context}) ${4:string} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "gblPut: Insert a complete PUT route handler"
+  },
+  "GBL Patch Route": {
+    "prefix": "gblPatch",
+    "body": [
+      "// @Patch(\"${1:/path}\")",
+      "func ${2:Handler}(${3:c *gbl.Context}) ${4:string} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "gblPatch: Insert a complete PATCH route handler"
+  },
+  "GBL Delete Route": {
+    "prefix": "gblDelete",
+    "body": [
+      "// @Delete(\"${1:/path}\")",
+      "func ${2:Handler}(${3:c *gbl.Context}) ${4:string} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "gblDelete: Insert a complete DELETE route handler"
+  },
+  "GBL Head Route": {
+    "prefix": "gblHead",
+    "body": [
+      "// @Head(\"${1:/path}\")",
+      "func ${2:Handler}(${3:c *gbl.Context}) ${4:string} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "gblHead: Insert a complete HEAD route handler"
+  },
+  "GBL Options Route": {
+    "prefix": "gblOptions",
+    "body": [
+      "// @Options(\"${1:/path}\")",
+      "func ${2:Handler}(${3:c *gbl.Context}) ${4:string} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "gblOptions: Insert a complete OPTIONS route handler"
+  },
+  "GBL Scan": {
+    "prefix": "gblScan",
+    "body": [
+      "// @Scan(\"${1:directory}\")"
+    ],
+    "description": "gblScan: Insert a scan directive for route discovery"
+  },
+  "GBL Group": {
+    "prefix": "gblGroup",
+    "body": [
+      "// @Group(\"${1:/prefix}\")",
+      "package ${2:main}"
+    ],
+    "description": "gblGroup: Insert a route prefix and package declaration"
+  }
+}
