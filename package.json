@@ -2,7 +2,7 @@
   "name": "gbl-vscode",
   "displayName": "gbl-vscode",
   "description": "VS Code development support extension for the GBL framework",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "packageManager": "pnpm@12.16.1",
   "publisher": "gbl-vscode",
   "license": "MIT",
@@ -31,8 +31,8 @@
   ],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": "limited",
-      "description": "Annotation suggestions are available; GBL processes and debugging require workspace trust."
+      "supported": false,
+      "description": "GBL requires the Go extension, which is disabled in Restricted Mode."
     },
     "virtualWorkspaces": false
   },
