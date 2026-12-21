@@ -92,8 +92,9 @@ tests. Duplicate routes include the first declaration as related information;
 annotation and scan errors retain their source locations. Package prefixes,
 parameter-path equivalence, build constraints and `@Scan` use the CLI's rules.
 
-Checks inspect saved files, not unsaved edits. Diagnostics are cleared when their
-inputs change. The CLI stops at its first discovery error, so fix that error to
+The extension groups rapid save notifications into one refresh. Checks use
+the files on disk. Diagnostics are cleared when their inputs change.
+The CLI stops at its first discovery error, so fix that error to
 see subsequent ones. Non-source failures appear in the GBL Output channel.
 
 ## Launcher initialization and updates
@@ -105,16 +106,24 @@ or Build, the extension invokes the project's CLI directly:
 go run github.com/gblgo/gbl/cmd/gbl check-launcher
 ```
 
-A missing or differently versioned compatible launcher is initialized with:
+If the launcher needs an update, the extension checks the project CLI's help
+for `--goland`. This identifies the CLI version that separates GoLand setup
+from launcher installation. It then runs the following command.
 
 ```sh
-go run github.com/gblgo/gbl/cmd/gbl init --launcher-only
+go run github.com/gblgo/gbl/cmd/gbl init
 ```
 
 This installs the shared global command and updates the user PATH when necessary.
 It creates no `.vscode/` or `.run/` configurations and installs no configuration-
 based IDE adapters. Concurrent operations within one application share launcher
-initialization. The status bar shows readiness, not version numbers.
+initialization. A Test Explorer run checks the launcher once per application
+across all selected packages. The status bar shows launcher readiness.
+
+If an older project CLI would also create GoLand files, the extension skips
+automatic installation. The project CLI remains available for run, build, test
+and debug. Update the project's GBL dependency to enable launcher installation
+through the extension.
 
 Plugin operations use the project's CLI directly, so they work even before the
 VS Code process picks up a new PATH. Restart VS Code or external terminals after
@@ -125,7 +134,7 @@ Versions come from Go module/build information. Versioned replacements use their
 actual release; local replacements use `(devel)`. Same-version source edits do
 not trigger a launcher rebuild. Unrelated executables and symbolic links are
 refused rather than replaced. Terminal users can initialize manually with the
-same launcher-only command, or use `init --vscode` for configuration-based
+same `init` command, or use `init --vscode` for configuration-based
 integration without this extension.
 
 ## Development

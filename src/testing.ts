@@ -1,19 +1,6 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-
-export interface Project {
-    folder: vscode.WorkspaceFolder;
-    cwd: string;
-    moduleRoot: string;
-    buildFlags: string[];
-}
-
-export interface ProcessOptions {
-    token?: vscode.CancellationToken;
-    onStdout?: (text: string) => void;
-    quiet?: boolean;
-    env?: NodeJS.ProcessEnv;
-}
+import { debugTestName, keyPath, moduleFile, packageObjects, ProcessOptions, Project, within, workspacePattern } from './go';
 
 export interface TestingHost {
     projects(): Promise<Project[]>;
@@ -85,16 +72,6 @@ interface GoEvent {
     Elapsed?: number;
 }
 
-function keyPath(value: string): string {
-    const resolved = path.resolve(value);
-    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-}
-
-function within(directory: string, file: string): boolean {
-    const relative = path.relative(keyPath(directory), keyPath(file));
-    return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
-}
-
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
@@ -107,44 +84,6 @@ function checkCancellation(token: vscode.CancellationToken): void {
 
 function cancelled(error: unknown, token: vscode.CancellationToken): boolean {
     return token.isCancellationRequested || error instanceof vscode.CancellationError;
-}
-
-function packageObjects(text: string): GoPackage[] {
-    const result: GoPackage[] = [];
-    let start = -1;
-    let depth = 0;
-    let quoted = false;
-    let escaped = false;
-    for (let i = 0; i < text.length; i++) {
-        const char = text[i];
-        if (start < 0) {
-            if (char === '{') {
-                start = i;
-                depth = 1;
-            } else if (!/\s/.test(char)) {
-                throw new Error('Unexpected output from go list -json.');
-            }
-        } else if (quoted) {
-            if (escaped) {
-                escaped = false;
-            } else if (char === '\\') {
-                escaped = true;
-            } else if (char === '"') {
-                quoted = false;
-            }
-        } else if (char === '"') {
-            quoted = true;
-        } else if (char === '{') {
-            depth++;
-        } else if (char === '}' && --depth === 0) {
-            result.push(JSON.parse(text.slice(start, i + 1)) as GoPackage);
-            start = -1;
-        }
-    }
-    if (start >= 0) {
-        throw new Error('Incomplete output from go list -json.');
-    }
-    return result;
 }
 
 function maskGo(text: string): string {
@@ -349,7 +288,7 @@ export function registerTesting(context: vscode.ExtensionContext, host: TestingH
             checkCancellation(token);
             const packages = new Map<string, Package>();
             const reload: Package[] = [];
-            for (const entry of packageObjects(output)) {
+            for (const entry of packageObjects<GoPackage>(output)) {
                 if (!entry.Dir || !within(root.project.cwd, entry.Dir)) {
                     continue;
                 }
@@ -779,8 +718,6 @@ export function registerTesting(context: vscode.ExtensionContext, host: TestingH
         };
         try {
             checkCancellation(token);
-            await host.initialize(plan.pkg.root.project);
-            checkCancellation(token);
             const stdout = await host.cli(plan.pkg.root.project,
                 ['test', '-json', '-count=1', '-run', filterFor(plan), plan.pkg.importPath],
                 { token, onStdout: consume, quiet: true });
@@ -824,10 +761,8 @@ export function registerTesting(context: vscode.ExtensionContext, host: TestingH
 
     async function debugPackage(plan: Plan, run: vscode.TestRun, token: vscode.CancellationToken): Promise<void> {
         checkCancellation(token);
-        await host.initialize(plan.pkg.root.project);
-        checkCancellation(token);
         // Match the captured session ID rather than whichever session is active.
-        const name = `GBL Debug Tests: ${plan.pkg.dir}`;
+        const name = debugTestName(plan.pkg.dir);
         let session: vscode.DebugSession | undefined;
         let timer: ReturnType<typeof setTimeout> | undefined;
         let settle!: () => void;
@@ -913,6 +848,7 @@ export function registerTesting(context: vscode.ExtensionContext, host: TestingH
             checkCancellation(op.token);
             plans = await plansFor(request, op.token);
             plans.forEach(plan => enqueue(plan, run));
+            const initialized = new Set<string>();
             for (const plan of plans) {
                 checkCancellation(op.token);
                 if (plan.names.size === 0 && plan.pkg.item.children.size > 0) {
@@ -923,6 +859,11 @@ export function registerTesting(context: vscode.ExtensionContext, host: TestingH
                     if (debug) {
                         await debugPackage(plan, run, op.token);
                     } else {
+                        const project = plan.pkg.root.project;
+                        if (!initialized.has(project.cwd)) {
+                            await host.initialize(project);
+                            initialized.add(project.cwd);
+                        }
                         await runPackage(plan, run, op.token);
                     }
                 } catch (error) {
@@ -968,14 +909,14 @@ export function registerTesting(context: vscode.ExtensionContext, host: TestingH
             void refresh(undefined, files).catch(reportUnlessCancelled);
         }, 200);
     };
-    const watcher = vscode.workspace.createFileSystemWatcher('**/{*.go,go.mod,go.sum,go.work,go.work.sum}');
+    const watcher = vscode.workspace.createFileSystemWatcher(workspacePattern);
     context.subscriptions.push(
         watcher,
         watcher.onDidChange(scheduleRefresh),
         watcher.onDidCreate(scheduleRefresh),
         watcher.onDidDelete(scheduleRefresh),
         vscode.workspace.onDidSaveTextDocument(document => {
-            if (document.uri.fsPath.endsWith('.go') || /^(go\.mod|go\.sum|go\.work|go\.work\.sum)$/.test(path.basename(document.uri.fsPath))) {
+            if (document.uri.fsPath.endsWith('.go') || moduleFile.test(path.basename(document.uri.fsPath))) {
                 scheduleRefresh(document.uri);
             }
         }),

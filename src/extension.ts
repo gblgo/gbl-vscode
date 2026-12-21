@@ -1,23 +1,28 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import * as cp from 'child_process';
-import { Project, ProcessOptions, registerTesting } from './testing';
+import { GoRunner } from './process';
+import { registerTesting } from './testing';
+import { cliPackage, debugTestName, framework, keyPath, moduleFile, packageObjects, ProcessOptions, Project, within, workspacePattern } from './go';
 
-const framework = 'github.com/gblgo/gbl';
-const cliPackage = `${framework}/cmd/gbl`;
-const missingCLIError = `no required module provides package ${cliPackage}; to add it:\n\tgo get ${cliPackage}`;
-const missingCLIErrors = [missingCLIError, missingCLIError.replace('\n', '\r\n')];
-const frameworkDependencyHint = `WARN GBL framework dependency is missing or does not include the CLI.\nTo add it: go get ${framework}`;
+const projectFlags = new Set(['run', 'build', 'test', 'test-source', 'debug-flags']);
+const refreshDelayMs = 100;
+const routeCheckDelayMs = 500;
 const routeTypes = ['Get', 'Post', 'Put', 'Patch', 'Delete', 'Head', 'Options'];
+const directivePattern = new RegExp(`^//[ \\t]*(@(?:${routeTypes.join('|')}|Scan|Group))\\b`);
 const goCommentsAndLiterals = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|`[^`]*(?:`|$)/g;
 let output: vscode.OutputChannel;
+let runner: GoRunner;
 let statusBar: vscode.StatusBarItem;
+let statusProject: string | undefined;
 let disposed = false;
 let detection = 0;
 let projectGeneration = 0;
 let suggestionTimer: ReturnType<typeof setTimeout> | undefined;
 let pendingSuggestion: { document: vscode.TextDocument; version: number; offset: number; text: string } | undefined;
-const initializations = new Map<string, Promise<void>>();
+const initializations = new Map<string, Promise<boolean>>();
+const launcherChecks = new Map<string, Promise<boolean>>();
+const changedFiles = new Map<string, vscode.Uri>();
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 const discoveries = new Map<string, Promise<Project[]>>();
 const checks = new Map<string, vscode.CancellationTokenSource>();
 const checkTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -27,9 +32,10 @@ let diagnostics: vscode.DiagnosticCollection;
 export function activate(context: vscode.ExtensionContext) {
     disposed = false;
     output = vscode.window.createOutputChannel('GBL', 'log');
+    runner = new GoRunner(output);
     statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     diagnostics = vscode.languages.createDiagnosticCollection('gbl');
-    context.subscriptions.push(output, statusBar, diagnostics);
+    context.subscriptions.push(runner, output, statusBar, diagnostics);
     statusBar.show();
     registerAnnotationHighlighting(context);
     registerWarningHighlighting(context);
@@ -46,21 +52,22 @@ export function activate(context: vscode.ExtensionContext) {
                     await checkRoutes(project, true);
                     return;
                 }
-                await ensureLauncher(project);
                 if (action === 'debug') {
                     await startDebug(project, project.cwd);
-                } else if (action) {
-                    const args = action === 'run' ? ['run', ...project.buildFlags, '.'] :
-                        action === 'test' ? ['test', ...project.buildFlags, './...'] :
-                            ['build', ...project.buildFlags, '-o', process.platform === 'win32' ? 'app.exe' : 'app', '.'];
+                    return;
+                }
+                await ensureLauncher(project, !action);
+                if (action) {
+                    const args = action === 'run' ? ['run', '.'] :
+                        action === 'test' ? ['test', './...'] :
+                            ['build', '-o', process.platform === 'win32' ? 'app.exe' : 'app', '.'];
                     const task = new vscode.Task(
                         { type: 'gbl', action }, project.folder, `GBL ${action}`, 'GBL',
-                        new vscode.ProcessExecution('go', ['run', cliPackage, ...args], { cwd: project.cwd }), '$go'
+                        new vscode.ProcessExecution('go', cliArgs(project, args), { cwd: project.cwd }), '$go'
                     );
                     task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Dedicated, clear: true };
                     await vscode.tasks.executeTask(task);
                 }
-                await detectProject();
             } catch (error) { report(error); }
         }));
     }
@@ -72,12 +79,16 @@ export function activate(context: vscode.ExtensionContext) {
         suggestAnnotation(event);
         if (event.document.languageId === 'go') {
             for (const [cwd, source] of checks) {
-                if (inside(cwd, event.document.uri.fsPath)) { source.cancel(); }
+                if (within(cwd, event.document.uri.fsPath)) { source.cancel(); }
             }
+            for (const [cwd, timer] of checkTimers) {
+                if (within(cwd, event.document.uri.fsPath)) { clearTimeout(timer); checkTimers.delete(cwd); }
+            }
+            const before = routeDiagnostics.size;
             for (const cwd of routeDiagnostics.keys()) {
-                if (inside(cwd, event.document.uri.fsPath)) { routeDiagnostics.delete(cwd); }
+                if (within(cwd, event.document.uri.fsPath)) { routeDiagnostics.delete(cwd); }
             }
-            publishDiagnostics();
+            if (routeDiagnostics.size !== before) { publishDiagnostics(); }
         }
     }));
 
@@ -96,7 +107,8 @@ export function activate(context: vscode.ExtensionContext) {
             if (!config.__gbl || config.__gblPrepared) { return config; }
             try {
                 if (!trusted() || !(await vscode.workspace.saveAll(false))) { return undefined; }
-                const project = await selectProject(folder);
+                if (token?.isCancellationRequested) { return undefined; }
+                const project = await selectProject(folder, config.__gblProgram ?? config.program);
                 await ensureLauncher(project);
                 return await prepareDebug(project, config, token);
             } catch (error) { report(error); return undefined; }
@@ -112,12 +124,12 @@ export function activate(context: vscode.ExtensionContext) {
         debug: startDebug, report
     });
 
-    const watcher = vscode.workspace.createFileSystemWatcher('**/{*.go,go.mod,go.sum,go.work,go.work.sum}');
+    const watcher = vscode.workspace.createFileSystemWatcher(workspacePattern);
     context.subscriptions.push(watcher,
-        watcher.onDidChange(uri => { void changed(uri); }),
-        watcher.onDidCreate(uri => { void changed(uri); }),
-        watcher.onDidDelete(uri => { void changed(uri); }),
-        vscode.workspace.onDidSaveTextDocument(document => { void changed(document.uri); }),
+        watcher.onDidChange(changed),
+        watcher.onDidCreate(changed),
+        watcher.onDidDelete(changed),
+        vscode.workspace.onDidSaveTextDocument(document => changed(document.uri)),
         vscode.workspace.onDidChangeWorkspaceFolders(() => { invalidate(); void refresh(); }),
         vscode.workspace.onDidChangeConfiguration(event => {
             if (event.affectsConfiguration('gbl')) { invalidate(); void refresh(); }
@@ -128,6 +140,10 @@ export function activate(context: vscode.ExtensionContext) {
         new vscode.Disposable(() => {
             disposed = true;
             clearTimeout(suggestionTimer);
+            clearTimeout(refreshTimer);
+            changedFiles.clear();
+            launcherChecks.clear();
+            initializations.clear();
             for (const timer of checkTimers.values()) { clearTimeout(timer); }
             for (const source of checks.values()) { source.cancel(); source.dispose(); }
             checkTimers.clear(); checks.clear(); discoveries.clear(); routeDiagnostics.clear();
@@ -143,20 +159,18 @@ function trusted(): boolean {
 }
 
 function report(error: unknown) {
-    if (error instanceof vscode.CancellationError) { return; }
+    if (disposed || error instanceof vscode.CancellationError) { return; }
     const message = error instanceof Error ? error.message : String(error);
     output.appendLine(message);
     output.show(true);
     void vscode.window.showErrorMessage(message);
 }
 
-function inside(root: string, file: string): boolean {
-    const relative = path.relative(root, file);
-    return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
-}
-
 function invalidate() {
     projectGeneration++;
+    clearTimeout(refreshTimer);
+    changedFiles.clear();
+    launcherChecks.clear();
     discoveries.clear();
     for (const source of checks.values()) { source.cancel(); }
     for (const timer of checkTimers.values()) { clearTimeout(timer); }
@@ -196,98 +210,17 @@ function registerWarningHighlighting(context: vscode.ExtensionContext) {
     refresh(vscode.window.visibleTextEditors);
 }
 
-function formatFrameworkError(message: string): string {
-    for (const diagnostic of missingCLIErrors) {
-        message = message.split(diagnostic).join(frameworkDependencyHint);
-    }
-    return message;
-}
-
-async function run(cwd: string, args: string[], options: ProcessOptions = {}): Promise<string> {
-    if (!vscode.workspace.isTrusted || disposed) { throw new vscode.CancellationError(); }
-    if (options.token?.isCancellationRequested) { throw new vscode.CancellationError(); }
-    return new Promise((resolve, reject) => {
-        const child = cp.spawn('go', args, {
-            cwd, env: { ...process.env, ...options.env }, windowsHide: true,
-            detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe']
-        });
-        let stdout = '', stderr = '', pendingStderr = '', failure: Error | undefined;
-        child.stdout.setEncoding('utf8');
-        child.stderr.setEncoding('utf8');
-        const appendStderr = (text: string, flush = false) => {
-            const message = formatFrameworkError(pendingStderr + text);
-            let keep = 0;
-            if (!flush) {
-                for (const diagnostic of missingCLIErrors) {
-                    for (let length = Math.min(message.length, diagnostic.length - 1); length > keep; length--) {
-                        if (message.endsWith(diagnostic.slice(0, length))) { keep = length; break; }
-                    }
-                }
-            }
-            const end = message.length - keep;
-            if (end) { output.append(message.slice(0, end)); }
-            pendingStderr = message.slice(end);
-        };
-        const stop = () => {
-            if (!child.pid) { return; }
-            if (process.platform === 'win32') {
-                cp.execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
-            } else {
-                try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill(); }
-            }
-        };
-        const cancellation = options.token?.onCancellationRequested(stop);
-        child.stdout.on('data', (text: string) => {
-            options.onStdout?.(text);
-            if (!options.onStdout) {
-                if (stdout.length + text.length > 32 * 1024 * 1024) {
-                    failure = new Error('GBL command output exceeded 32 MiB.'); stop(); return;
-                }
-                stdout += text;
-            }
-            if (!options.quiet) { output.append(text); }
-        });
-        child.stderr.on('data', (text: string) => {
-            if (stderr.length < 1024 * 1024) { stderr += text; }
-            if (!options.quiet) { appendStderr(text); }
-        });
-        child.on('error', error => { cancellation?.dispose(); reject(error); });
-        child.on('close', code => {
-            cancellation?.dispose();
-            if (!options.quiet) { appendStderr('', true); }
-            if (options.token?.isCancellationRequested) { reject(new vscode.CancellationError()); }
-            else if (failure) { reject(failure); }
-            else if (code !== 0) { reject(new Error(formatFrameworkError(stderr).trim() || `go ${args.join(' ')} failed (${code}).`)); }
-            else { resolve(stdout); }
-        });
-    });
+function cliArgs(project: Project, [action, ...rest]: string[]): string[] {
+    const flags = projectFlags.has(action) ? project.buildFlags : [];
+    return ['run', cliPackage, action, ...flags, ...rest];
 }
 
 function cli(project: Project, args: string[], options?: ProcessOptions): Promise<string> {
-    const [action, ...rest] = args;
-    const flags = ['run', 'build', 'test', 'test-source', 'debug-flags'].includes(action) ? project.buildFlags : [];
-    return run(project.cwd, ['run', cliPackage, action, ...flags, ...rest], options);
+    return runner.run(project.cwd, cliArgs(project, args), options);
 }
 
 function goList(project: Project, args: string[], options?: ProcessOptions): Promise<string> {
-    return run(project.cwd, [args[0], ...project.buildFlags, ...args.slice(1)], options);
-}
-
-function jsonObjects<T>(text: string): T[] {
-    const objects: T[] = [];
-    let start = 0, depth = 0, quoted = false, escaped = false;
-    for (let index = 0; index < text.length; index++) {
-        const char = text[index];
-        if (quoted) {
-            if (escaped) { escaped = false; }
-            else if (char === '\\') { escaped = true; }
-            else if (char === '"') { quoted = false; }
-        } else if (char === '"') { quoted = true; }
-        else if (char === '{') { if (depth++ === 0) { start = index; } }
-        else if (char === '}' && --depth === 0) { objects.push(JSON.parse(text.slice(start, index + 1)) as T); }
-    }
-    if (depth !== 0 || quoted) { throw new Error('Incomplete Go package metadata.'); }
-    return objects;
+    return runner.run(project.cwd, [args[0], ...project.buildFlags, ...args.slice(1)], options);
 }
 
 async function folderProjects(folder: vscode.WorkspaceFolder): Promise<Project[]> {
@@ -301,19 +234,19 @@ async function folderProjects(folder: vscode.WorkspaceFolder): Promise<Project[]
             const buildFlags = tags.length ? [`-tags=${tags.join(',')}`] : [];
             const configured = settings.get<string>('applicationDirectory', '');
             const root = configured ? path.resolve(folder.uri.fsPath, configured) : folder.uri.fsPath;
-            if (!inside(folder.uri.fsPath, root)) { throw new Error('GBL applicationDirectory must be inside its workspace folder.'); }
+            if (!within(folder.uri.fsPath, root)) { throw new Error('GBL applicationDirectory must be inside its workspace folder.'); }
             let selected: { Path: string };
             try {
-                selected = JSON.parse(await run(root, ['list', '-m', '-json', framework], { quiet: true }));
+                selected = JSON.parse(await runner.run(root, ['list', '-m', '-json', framework], { quiet: true }));
             } catch (error) {
                 if (error instanceof Error && /not a known dependency|cannot find main module|go\.mod file not found/.test(error.message)) { return []; }
                 throw error;
             }
             if (selected.Path !== framework) { return []; }
-            const packages = jsonObjects<{ Dir: string; Name: string; Module?: { Dir: string }; Error?: { Err: string } }>(
-                await run(root, ['list', '-find', '-e', '-json=Dir,Name,Module,Error', ...buildFlags, configured ? '.' : './...'], { quiet: true })
+            const packages = packageObjects<{ Dir: string; Name: string; Module?: { Dir: string }; Error?: { Err: string } }>(
+                await runner.run(root, ['list', '-find', '-e', '-json=Dir,Name,Module,Error', ...buildFlags, configured ? '.' : './...'], { quiet: true })
             );
-            const main = packages.filter(pkg => pkg.Name === 'main' && pkg.Dir && inside(root, pkg.Dir));
+            const main = packages.filter(pkg => pkg.Name === 'main' && pkg.Dir && within(root, pkg.Dir));
             if (configured && !main.length) {
                 throw new Error(packages[0]?.Error?.Err || 'GBL applicationDirectory must contain a main package.');
             }
@@ -336,12 +269,11 @@ async function allProjects(): Promise<Project[]> {
     return projects;
 }
 
-async function selectProject(folder?: vscode.WorkspaceFolder): Promise<Project> {
+async function selectProject(folder?: vscode.WorkspaceFolder, program?: string): Promise<Project> {
     const projects = folder ? await folderProjects(folder) : await allProjects();
     if (!projects.length) { throw new Error('Open a Go module that depends on GBL and contains an application main package.'); }
-    const file = vscode.window.activeTextEditor?.document.uri.fsPath;
-    const matching = file ? projects.filter(project => inside(project.cwd, file)).sort((a, b) => b.cwd.length - a.cwd.length) : [];
-    if (matching.length) { return matching[0]; }
+    const match = preferredProject(projects, program ?? vscode.window.activeTextEditor?.document.uri.fsPath);
+    if (match) { return match; }
     if (projects.length === 1) { return projects[0]; }
     const choice = await vscode.window.showQuickPick(projects.map(project => ({
         label: `${project.folder.name}: ${path.relative(project.folder.uri.fsPath, project.cwd) || '.'}`,
@@ -351,31 +283,71 @@ async function selectProject(folder?: vscode.WorkspaceFolder): Promise<Project> 
     return choice.project;
 }
 
-async function checkLauncher(project: Project): Promise<boolean> {
-    const status = (await cli(project, ['check-launcher'], { quiet: true })).trim();
-    if (status !== 'up-to-date' && status !== 'outdated') { throw new Error(`Unexpected launcher status: ${status}`); }
-    return status === 'up-to-date';
+function preferredProject(projects: Project[], file?: string): Project | undefined {
+    if (!file) { return undefined; }
+    return projects.filter(project => within(project.cwd, file)).sort((a, b) => b.cwd.length - a.cwd.length)[0];
 }
 
-function ensureLauncher(project: Project): Promise<void> {
-    const pending = initializations.get(project.cwd);
+// Share only in-flight queries. Recheck after installation or a version change.
+function checkLauncher(project: Project): Promise<boolean> {
+    const key = keyPath(project.cwd);
+    const pending = launcherChecks.get(key);
     if (pending) { return pending; }
-    const initialization = (async () => {
-        if (await checkLauncher(project)) { return; }
-        await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Initializing GBL launcher...' }, async () => {
-            const result = await cli(project, ['init', '--launcher-only']);
-            if (!(await checkLauncher(project))) { throw new Error('GBL launcher was not updated successfully.'); }
-            if (result.includes('Open a new terminal')) {
-                await vscode.window.showInformationMessage('GBL launcher is ready. Restart VS Code or your terminal to use the global gbl command after the PATH change.');
-            }
+    const check = cli(project, ['check-launcher'], { quiet: true }).then(text => {
+        const status = text.trim();
+        if (status === 'up-to-date') { return true; }
+        if (status === 'outdated') { return false; }
+        throw new Error(`Unexpected launcher status: ${status}`);
+    }).finally(() => {
+        if (launcherChecks.get(key) === check) { launcherChecks.delete(key); }
+    });
+    launcherChecks.set(key, check);
+    return check;
+}
+
+async function installIfNeeded(project: Project): Promise<boolean> {
+    if (await checkLauncher(project)) { return true; }
+    // Older project CLIs also write .run on plain init. Never run that mode
+    // automatically. Run, build, debug and test can still invoke the CLI directly.
+    const help = await cli(project, ['help'], { quiet: true });
+    if (!help.includes('--goland')) { return false; }
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Initializing GBL launcher...' }, async () => {
+        const result = await cli(project, ['init']);
+        launcherChecks.delete(keyPath(project.cwd));
+        if (!(await checkLauncher(project))) { throw new Error('GBL launcher was not updated successfully.'); }
+        if (result.includes('Open a new terminal')) {
+            void vscode.window.showInformationMessage('GBL launcher is ready. Restart VS Code or your terminal to use the global gbl command after the PATH change.');
+        }
+    });
+    return true;
+}
+
+async function ensureLauncher(project: Project, explicit = false): Promise<void> {
+    const key = keyPath(project.cwd);
+    let pending = initializations.get(key);
+    if (!pending) {
+        pending = installIfNeeded(project).finally(() => {
+            if (initializations.get(key) === pending) { initializations.delete(key); }
         });
-    })().finally(() => { initializations.delete(project.cwd); });
-    initializations.set(project.cwd, initialization);
-    return initialization;
+        initializations.set(key, pending);
+    }
+    const ready = await pending;
+    if (disposed) { throw new vscode.CancellationError(); }
+    if (statusProject === key) { showLauncherStatus(ready); }
+    if (!ready && explicit) {
+        void vscode.window.showWarningMessage('This project uses an older GBL CLI. Update GBL to install the launcher without creating GoLand files.');
+    }
+}
+
+function showLauncherStatus(current: boolean) {
+    statusBar.text = current ? '$(check) GBL' : '$(warning) GBL: Launcher needs initialization';
+    statusBar.tooltip = current ? 'Run the GBL application' : 'Initialize or update the global GBL launcher';
+    statusBar.command = current ? 'gbl.run' : 'gbl.install';
 }
 
 async function detectProject() {
     const request = ++detection;
+    statusProject = undefined;
     statusBar.command = undefined;
     statusBar.tooltip = undefined;
     await vscode.commands.executeCommand('setContext', 'gbl:isGblProject', false);
@@ -386,15 +358,14 @@ async function detectProject() {
         if (disposed || request !== detection) { return; }
         if (!projects.length) { statusBar.text = 'GBL: Not a GBL application'; return; }
         const file = vscode.window.activeTextEditor?.document.uri.fsPath;
-        const project = (file && projects.find(item => inside(item.cwd, file))) || projects[0];
+        const project = preferredProject(projects, file) ?? projects[0];
         await vscode.commands.executeCommand('setContext', 'gbl:isGblProject', true);
         if (disposed || request !== detection) { return; }
         statusBar.text = '$(loading~spin) GBL: Checking launcher';
+        statusProject = keyPath(project.cwd);
         const current = await checkLauncher(project);
         if (disposed || request !== detection) { return; }
-        statusBar.text = current ? '$(check) GBL' : '$(warning) GBL: Launcher needs initialization';
-        statusBar.tooltip = current ? 'Run the GBL application' : 'Initialize or update the global GBL launcher';
-        statusBar.command = current ? 'gbl.run' : 'gbl.install';
+        showLauncherStatus(current);
     } catch (error) {
         if (disposed || request !== detection) { return; }
         statusBar.text = '$(error) GBL: Project check failed';
@@ -402,25 +373,36 @@ async function detectProject() {
     }
 }
 
-async function refresh() {
+async function refresh(files?: vscode.Uri[]) {
     void detectProject();
-    try { for (const project of await allProjects()) { scheduleCheck(project); } }
-    catch (error) { if (!disposed) { output.appendLine(String(error)); } }
-}
-
-async function changed(uri: vscode.Uri) {
-    if (disposed || !vscode.workspace.isTrusted || uri.scheme !== 'file') { return; }
-    if (/^go\.(mod|sum|work|work\.sum)$/.test(path.basename(uri.fsPath))) { invalidate(); await refresh(); return; }
-    if (uri.fsPath.endsWith('.go')) {
-        const folder = vscode.workspace.getWorkspaceFolder(uri);
-        if (folder) { discoveries.delete(folder.uri.toString()); }
-        void detectProject();
-    }
     try {
         for (const project of await allProjects()) {
-            if (inside(project.cwd, uri.fsPath)) { scheduleCheck(project); }
+            if (!files || files.some(file => within(project.cwd, file.fsPath))) { scheduleCheck(project); }
         }
-    } catch (error) { output.appendLine(String(error)); }
+    } catch (error) {
+        if (!disposed && !(error instanceof vscode.CancellationError)) { output.appendLine(String(error)); }
+    }
+}
+
+// Saving a file can notify both the editor and the file-system watcher.
+// Invalidate discovery immediately and refresh once for the whole burst.
+function changed(uri: vscode.Uri) {
+    if (disposed || !vscode.workspace.isTrusted || uri.scheme !== 'file') { return; }
+    if (!uri.fsPath.endsWith('.go') && !moduleFile.test(path.basename(uri.fsPath))) { return; }
+    const folder = vscode.workspace.getWorkspaceFolder(uri);
+    if (folder) { discoveries.delete(folder.uri.toString()); }
+    changedFiles.set(uri.toString(), uri);
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+        const files = [...changedFiles.values()];
+        changedFiles.clear();
+        if (files.some(file => moduleFile.test(path.basename(file.fsPath)))) {
+            invalidate();
+            void refresh();
+        } else {
+            void refresh(files);
+        }
+    }, refreshDelayMs);
 }
 
 function scheduleCheck(project: Project) {
@@ -429,7 +411,7 @@ function scheduleCheck(project: Project) {
     checkTimers.set(project.cwd, setTimeout(() => {
         checkTimers.delete(project.cwd);
         void checkRoutes(project);
-    }, 500));
+    }, routeCheckDelayMs));
 }
 
 function publishDiagnostics() {
@@ -443,7 +425,7 @@ function publishDiagnostics() {
 
 async function sourceLocation(file: string, line: number, byteColumn: number, cwd: string): Promise<vscode.Location | undefined> {
     const uri = vscode.Uri.file(path.resolve(cwd, file));
-    if (!inside(cwd, uri.fsPath)) { return undefined; }
+    if (!within(cwd, uri.fsPath)) { return undefined; }
     try {
         const document = await vscode.workspace.openTextDocument(uri);
         const row = Math.max(0, Math.min(line - 1, document.lineCount - 1));
@@ -455,12 +437,14 @@ async function sourceLocation(file: string, line: number, byteColumn: number, cw
 
 async function checkRoutes(project: Project, notify = false) {
     if (!vscode.workspace.isTrusted || disposed) { return; }
+    clearTimeout(checkTimers.get(project.cwd));
+    checkTimers.delete(project.cwd);
     checks.get(project.cwd)?.cancel();
     const source = new vscode.CancellationTokenSource();
     checks.set(project.cwd, source);
     const entries = new Map<string, vscode.Diagnostic[]>();
     try {
-        await cli(project, ['test-source'], { token: source.token, quiet: true });
+        await cli(project, ['test-source'], { token: source.token, quiet: true, onStdout: () => {} });
         if (notify) { void vscode.window.showInformationMessage('GBL route check passed.'); }
     } catch (error) {
         if (error instanceof vscode.CancellationError || source.token.isCancellationRequested) { return; }
@@ -509,7 +493,7 @@ function registerAnnotationHighlighting(context: vscode.ExtensionContext) {
         const paths: vscode.Range[] = [];
         const range = (start: number, length: number) => new vscode.Range(document.positionAt(start), document.positionAt(start + length));
         for (const token of document.getText().matchAll(goCommentsAndLiterals)) {
-            const directive = /^\/\/[ \t]*(@(?:Get|Post|Put|Patch|Delete|Head|Options|Scan|Group))\b/.exec(token[0]);
+            const directive = directivePattern.exec(token[0]);
             if (!directive) { continue; }
             const end = token.index! + directive[0].length;
             names.push(range(end - directive[1].length, directive[1].length));
@@ -541,13 +525,14 @@ function annotationContext(document: vscode.TextDocument, position: vscode.Posit
     const prefix = /^\s*\/\/\s*@([A-Za-z]*)$/.exec(line.slice(0, position.character));
     if (!prefix || /_test\.go$/.test(document.fileName)) { return undefined; }
     const slash = document.offsetAt(new vscode.Position(position.line, line.indexOf('//')));
+    const text = document.getText();
     let comment = false;
-    for (const token of document.getText().matchAll(goCommentsAndLiterals)) {
+    for (const token of text.matchAll(goCommentsAndLiterals)) {
         if (token.index === slash && token[0].startsWith('//')) { comment = true; break; }
         if (token.index! > slash) { break; }
     }
     if (!comment) { return undefined; }
-    const after = document.getText().slice(document.offsetAt(document.lineAt(position.line).range.end));
+    const after = text.slice(document.offsetAt(document.lineAt(position.line).range.end));
     const next = after.replace(/^(?:\s*\/\/[^\n]*|\s*\/\*[\s\S]*?\*\/)*/, '').trimStart();
     const names = /^package\b/.test(next) ? ['Group'] : /^func\s+main\s*\(/.test(next) ? ['Scan'] : routeTypes;
     const end = position.character + (/^[A-Za-z]*/.exec(line.slice(position.character))?.[0].length ?? 0);
@@ -614,7 +599,7 @@ function splitBuildFlags(value: string | string[] | undefined): string[] {
 
 async function prepareDebug(project: Project, config: vscode.DebugConfiguration, token?: vscode.CancellationToken) {
     const program = path.resolve(config.__buildDir || project.cwd, String(config.__gblProgram || config.program || project.cwd));
-    if (!inside(project.moduleRoot, program)) { throw new Error('GBL debug program must be a package directory inside the application module.'); }
+    if (!within(project.moduleRoot, program)) { throw new Error('GBL debug program must be a package directory inside the application module.'); }
     const flags = splitBuildFlags(config.buildFlags);
     const env: NodeJS.ProcessEnv = { ...config.env };
     const generated = (await cli(project, ['debug-flags', ...flags, '--', program], { env, token, quiet: true })).trim();
@@ -631,8 +616,8 @@ async function startDebug(project: Project, packageDir: string, filter?: string,
     const testing = filter !== undefined || packageDir !== project.cwd;
     if (token?.isCancellationRequested) { throw new vscode.CancellationError(); }
     return vscode.debug.startDebugging(project.folder, {
-        type: 'go', request: 'launch', name: testing ? `GBL Debug Tests: ${packageDir}` : 'GBL',
+        type: 'go', request: 'launch', name: testing ? debugTestName(packageDir) : 'GBL',
         mode: testing ? 'test' : 'debug', program: packageDir, __gblProgram: packageDir,
-        buildFlags: project.buildFlags.join(' '), args: testing && filter ? ['-test.run', filter] : [], __gbl: true
+        args: testing && filter ? ['-test.run', filter] : [], __gbl: true
     });
 }
