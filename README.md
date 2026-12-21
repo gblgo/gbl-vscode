@@ -7,10 +7,13 @@ replacements. It does not install a separate CLI or select `@latest`.
 ## Requirements
 
 - Go 1.27 or later and VS Code 1.85 or later
-- The Go extension (`golang.Go`), declared as an extension dependency
+- The Go extension (`golang.Go`), declared as a required extension dependency
 - Delve for debugging; install it using the Go extension's tool installation UI
 - A trusted workspace containing an application main package and a Go module
   that selects GBL
+
+GBL requires the Go extension to activate. Both extensions are disabled in
+Restricted Mode. Open a trusted workspace to use GBL commands and completions.
 
 ## Annotation editing
 
