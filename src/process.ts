@@ -1,23 +1,12 @@
 import * as cp from 'child_process';
 import * as vscode from 'vscode';
-import { cliPackage, framework, ProcessOptions } from './go';
+import { ProcessOptions } from './go';
 
 const maxOutput = 32 * 1024 * 1024;
 const maxDiagnostics = 1024 * 1024;
 const killDelayMs = 2000;
 
-const missingCLIError = `no required module provides package ${cliPackage}; to add it:\n\tgo get ${cliPackage}`;
-const missingCLIErrors = [missingCLIError, missingCLIError.replace('\n', '\r\n')];
-const frameworkDependencyHint = `WARN GBL framework dependency is missing or does not include the CLI.\nTo add it: go get ${framework}`;
-
-function formatFrameworkError(message: string): string {
-    for (const diagnostic of missingCLIErrors) {
-        message = message.split(diagnostic).join(frameworkDependencyHint);
-    }
-    return message;
-}
-
-// Track child processes even for discovery and launcher checks without a token.
+// Track child processes, including discovery and installation without a cancellation token.
 export class GoRunner implements vscode.Disposable {
     private readonly active = new Set<() => void>();
     private disposed = false;
@@ -29,40 +18,28 @@ export class GoRunner implements vscode.Disposable {
         for (const stop of this.active) { stop(); }
     }
 
-    async run(cwd: string, args: string[], options: ProcessOptions = {}): Promise<string> {
+    async run(cwd: string, args: string[], options: ProcessOptions = {}, executable = 'go'): Promise<string> {
         if (!vscode.workspace.isTrusted || this.disposed || options.token?.isCancellationRequested) {
             throw new vscode.CancellationError();
         }
         return new Promise((resolve, reject) => {
-            const child = cp.spawn('go', args, {
+            const child = cp.spawn(executable, args, {
                 cwd, env: { ...process.env, ...options.env }, windowsHide: true,
                 detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe']
             });
-            let stdout = '', stderr = '', pendingStderr = '', failure: Error | undefined;
+            let stdout = '', stderr = '', failure: Error | undefined;
             let stopping = false;
             let timer: ReturnType<typeof setTimeout> | undefined;
             child.stdout.setEncoding('utf8');
             child.stderr.setEncoding('utf8');
-            const appendStderr = (text: string, flush = false) => {
-                const message = formatFrameworkError(pendingStderr + text);
-                let keep = 0;
-                if (!flush) {
-                    for (const diagnostic of missingCLIErrors) {
-                        for (let length = Math.min(message.length, diagnostic.length - 1); length > keep; length--) {
-                            if (message.endsWith(diagnostic.slice(0, length))) { keep = length; break; }
-                        }
-                    }
-                }
-                const end = message.length - keep;
-                if (end) { this.output.append(message.slice(0, end)); }
-                pendingStderr = message.slice(end);
-            };
             const stop = () => {
                 const pid = child.pid;
                 if (stopping || !pid) { return; }
                 stopping = true;
                 if (process.platform === 'win32') {
-                    cp.execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, error => {
+                    // A restricted Windows environment can leave taskkill waiting
+                    // after the tool exits. Bound that wait and fall back to the child.
+                    cp.execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: killDelayMs }, error => {
                         if (error && child.exitCode === null && child.signalCode === null) { child.kill(); }
                     });
                 } else {
@@ -97,7 +74,7 @@ export class GoRunner implements vscode.Disposable {
             child.stderr.on('data', (text: string) => {
                 if (stopping || this.disposed) { return; }
                 if (stderr.length < maxDiagnostics) { stderr += text.slice(0, maxDiagnostics - stderr.length); }
-                if (!options.quiet) { appendStderr(text); }
+                if (!options.quiet) { this.output.append(text); }
             });
             // Even a spawn failure emits close. Release listeners and settle once.
             child.once('error', error => { failure ??= error; });
@@ -109,9 +86,8 @@ export class GoRunner implements vscode.Disposable {
                     reject(new vscode.CancellationError());
                     return;
                 }
-                if (!options.quiet) { appendStderr('', true); }
                 if (failure) { reject(failure); }
-                else if (code !== 0) { reject(new Error(formatFrameworkError(stderr).trim() || `go ${args.join(' ')} failed (${code}).`)); }
+                else if (code !== 0) { reject(new Error(stderr.trim() || `${executable} ${args.join(' ')} failed (${code}).`)); }
                 else { resolve(stdout); }
             });
         });

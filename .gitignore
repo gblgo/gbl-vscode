@@ -1,6 +1,11 @@
 out
 node_modules
 .vscode-test/
+test/
+tests/
+__tests__/
+*.test.*
+*.spec.*
 .npm-cache/
 *.vsix
 .DS_Store

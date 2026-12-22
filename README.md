@@ -1,8 +1,7 @@
 # GBL - Grand Blue Lore VS Code Extension
 
-VS Code integration for annotation-based GBL applications. The extension uses
-GBL from the application's Go module, including indirect dependencies and local
-replacements. It does not install a separate CLI or select `@latest`.
+The extension runs the [standalone GBL CLI](https://github.com/gblgo/cli) by
+absolute path. Your Go module selects the framework, including local replacements.
 
 ## Requirements
 
@@ -40,12 +39,12 @@ Full handler snippets use `gblGet`, `gblPost`, `gblPut`, `gblPatch`,
 
 | Command | Behavior |
 | --- | --- |
-| GBL: Initialize or Update Launcher | Installs or updates only the shared global command |
+| GBL: Install or Locate CLI | Finds the standalone CLI or installs it when missing |
 | GBL: Run Application | Runs the selected application's annotated routes in a task terminal |
 | GBL: Debug Application | Starts a real Go/Delve session with generated routes and breakpoint support |
 | GBL: Run Tests | Runs `gbl test ./...` in a task terminal |
 | GBL: Build Application | Builds `app` (`app.exe` on Windows) in the application directory |
-| GBL: Check Routes | Checks saved route declarations and publishes source diagnostics |
+| GBL: Check Annotations | Checks saved route declarations and publishes source diagnostics |
 
 The Run and Debug buttons are available in Go editors. GBL also supplies dynamic
 Go debug configurations named **GBL** and **GBL Tests** in Run and Debug; no
@@ -70,7 +69,7 @@ fuzz targets are not individual tree entries. Runtime subtests appear as childre
 after execution.
 
 Run a project, package, individual test or discovered subtest. Runs use the
-project's CLI with `-json` and exact test selectors, report pass/fail/skip and
+standalone CLI with `-json` and exact test selectors, report pass/fail/skip and
 output, and support cancellation. Build errors are reported separately from test
 failures. Selecting a parent and its child does not execute the same test twice.
 When excluding a subtest, only known remaining leaf tests are selected; run the
@@ -89,56 +88,38 @@ commands or GBL Testing profiles for annotation-aware execution.
 ## Route diagnostics
 
 Route checks run after saved Go-file changes and after module/configuration
-changes. **GBL: Check Routes** triggers an explicit check. Checks invoke the
-project CLI's `test-source` discovery path, without starting the server or running
-tests. Duplicate routes include the first declaration as related information;
-annotation and scan errors retain their source locations. Package prefixes,
-parameter-path equivalence, build constraints and `@Scan` use the CLI's rules.
+changes. **GBL: Check Annotations** triggers an explicit check. Checks invoke the
+standalone CLI's `test-source` command without starting the server. It checks
+annotation syntax, placement, `@Scan`, package prefixes, basic path format and
+handler references. It flags variadic handlers and multiple results.
+A duplicate `@Group` or `@Scan` can link to the first declaration.
+GBL checks full path syntax, route conflicts, handler types and binding when
+the application starts. A successful annotation check only covers discovery.
 
 The extension groups rapid save notifications into one refresh. Checks use
 the files on disk. Diagnostics are cleared when their inputs change.
 The CLI stops at its first discovery error, so fix that error to
 see subsequent ones. Non-source failures appear in the GBL Output channel.
 
-## Launcher initialization and updates
+## Standalone CLI
 
-Detection checks readiness without installing anything. Before Run, Debug, Test
-or Build, the extension invokes the project's CLI directly:
-
-```sh
-go run github.com/gblgo/gbl/cmd/gbl check-launcher
-```
-
-If the launcher needs an update, the extension checks the project CLI's help
-for `--goland`. This identifies the CLI version that separates GoLand setup
-from launcher installation. It then runs the following command.
+In a trusted workspace with a GBL application, the extension searches PATH,
+`GOBIN` and Go workspace bin directories. It reads Go build metadata to
+identify the executable. If the CLI is missing, it runs
 
 ```sh
-go run github.com/gblgo/gbl/cmd/gbl init
+go install github.com/gblgo/cli/cmd/gbl@latest
 ```
 
-This installs the shared global command and updates the user PATH when necessary.
-It creates no `.vscode/` or `.run/` configurations and installs no configuration-
-based IDE adapters. Concurrent operations within one application share launcher
-initialization. A Test Explorer run checks the launcher once per application
-across all selected packages. The status bar shows launcher readiness.
+This can replace the previous GBL launcher at the Go install destination.
+An unrelated executable or link there blocks installation. Resolve the conflict
+or choose another `GOBIN` and retry **GBL: Install or Locate CLI**.
+An existing standalone CLI is reused without a version check. The extension
+does not edit PATH, change your module dependencies or run `gbl init`.
+It can run the installed CLI even when a terminal cannot find `gbl`.
 
-If an older project CLI would also create GoLand files, the extension skips
-automatic installation. The project CLI remains available for run, build, test
-and debug. Update the project's GBL dependency to enable launcher installation
-through the extension.
-
-Plugin operations use the project's CLI directly, so they work even before the
-VS Code process picks up a new PATH. Restart VS Code or external terminals after
-a PATH change to use the global `gbl` shortcut there. Untrusted workspaces do not
-execute GBL processes or debugging.
-
-Versions come from Go module/build information. Versioned replacements use their
-actual release; local replacements use `(devel)`. Same-version source edits do
-not trigger a launcher rebuild. Unrelated executables and symbolic links are
-refused rather than replaced. Terminal users can initialize manually with the
-same `init` command, or use `init --vscode` for configuration-based
-integration without this extension.
+Without this extension, `gbl init --vscode` prepares configuration files and
+adapters for the Go extension's own test and debug actions.
 
 ## Development
 

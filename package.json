@@ -2,7 +2,7 @@
   "name": "gbl-vscode",
   "displayName": "gbl-vscode",
   "description": "VS Code development support extension for the GBL framework",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "icon": "images/icon.png",
   "packageManager": "pnpm@12.16.1",
   "publisher": "gbl-vscode",
@@ -42,11 +42,11 @@
     "commands": [
       {
         "command": "gbl.install",
-        "title": "GBL: Initialize or Update Launcher"
+        "title": "GBL: Install or Locate CLI"
       },
       {
         "command": "gbl.checkRoutes",
-        "title": "GBL: Check Routes"
+        "title": "GBL: Check Annotations"
       },
       {
         "command": "gbl.run",
