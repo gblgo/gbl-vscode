@@ -2,7 +2,8 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import { GoRunner } from './process';
 import { registerTesting } from './testing';
-import { cliPackage, debugTestName, framework, keyPath, moduleFile, packageObjects, ProcessOptions, Project, within, workspacePattern } from './go';
+import { CliLocator } from './cli';
+import { debugTestName, framework, moduleFile, packageObjects, ProcessOptions, Project, within, workspacePattern } from './go';
 
 const projectFlags = new Set(['run', 'build', 'test', 'test-source', 'debug-flags']);
 const refreshDelayMs = 100;
@@ -13,14 +14,12 @@ const goCommentsAndLiterals = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^
 let output: vscode.OutputChannel;
 let runner: GoRunner;
 let statusBar: vscode.StatusBarItem;
-let statusProject: string | undefined;
+let locator: CliLocator;
 let disposed = false;
 let detection = 0;
 let projectGeneration = 0;
 let suggestionTimer: ReturnType<typeof setTimeout> | undefined;
 let pendingSuggestion: { document: vscode.TextDocument; version: number; offset: number; text: string } | undefined;
-const initializations = new Map<string, Promise<boolean>>();
-const launcherChecks = new Map<string, Promise<boolean>>();
 const changedFiles = new Map<string, vscode.Uri>();
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 const discoveries = new Map<string, Promise<Project[]>>();
@@ -33,6 +32,19 @@ export function activate(context: vscode.ExtensionContext) {
     disposed = false;
     output = vscode.window.createOutputChannel('GBL', 'log');
     runner = new GoRunner(output);
+    locator = new CliLocator(
+        (cwd, args) => runner.run(cwd, args, { quiet: true }),
+        async (cwd, target) => {
+            await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Installing GBL CLI...' }, async () => {
+                try {
+                    await runner.run(cwd, ['install', target], { env: { GOWORK: 'off', GOFLAGS: '' } });
+                } catch (error) {
+                    if (error instanceof vscode.CancellationError) { throw error; }
+                    throw new Error(`Could not install GBL CLI with go install ${target}. ${error instanceof Error ? error.message : error}`);
+                }
+            });
+        }
+    );
     statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     diagnostics = vscode.languages.createDiagnosticCollection('gbl');
     context.subscriptions.push(runner, output, statusBar, diagnostics);
@@ -56,18 +68,21 @@ export function activate(context: vscode.ExtensionContext) {
                     await startDebug(project, project.cwd);
                     return;
                 }
-                await ensureLauncher(project, !action);
-                if (action) {
-                    const args = action === 'run' ? ['run', '.'] :
-                        action === 'test' ? ['test', './...'] :
-                            ['build', '-o', process.platform === 'win32' ? 'app.exe' : 'app', '.'];
-                    const task = new vscode.Task(
-                        { type: 'gbl', action }, project.folder, `GBL ${action}`, 'GBL',
-                        new vscode.ProcessExecution('go', cliArgs(project, args), { cwd: project.cwd }), '$go'
-                    );
-                    task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Dedicated, clear: true };
-                    await vscode.tasks.executeTask(task);
+                const executable = await resolveCli(project);
+                if (!action) {
+                    void vscode.window.showInformationMessage(`GBL CLI is ready at ${executable}`);
+                    showCliStatus(executable);
+                    return;
                 }
+                const args = action === 'run' ? ['run', '.'] :
+                    action === 'test' ? ['test', './...'] :
+                        ['build', '-o', process.platform === 'win32' ? 'app.exe' : 'app', '.'];
+                const task = new vscode.Task(
+                    { type: 'gbl', action }, project.folder, `GBL ${action}`, 'GBL',
+                    new vscode.ProcessExecution(executable, cliArgs(project, args), { cwd: project.cwd }), '$go'
+                );
+                task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Dedicated, clear: true };
+                await vscode.tasks.executeTask(task);
             } catch (error) { report(error); }
         }));
     }
@@ -109,7 +124,6 @@ export function activate(context: vscode.ExtensionContext) {
                 if (!trusted() || !(await vscode.workspace.saveAll(false))) { return undefined; }
                 if (token?.isCancellationRequested) { return undefined; }
                 const project = await selectProject(folder, config.__gblProgram ?? config.program);
-                await ensureLauncher(project);
                 return await prepareDebug(project, config, token);
             } catch (error) { report(error); return undefined; }
         }
@@ -120,7 +134,7 @@ export function activate(context: vscode.ExtensionContext) {
     }, vscode.DebugConfigurationProviderTriggerKind.Dynamic));
 
     registerTesting(context, {
-        projects: allProjects, initialize: ensureLauncher, cli, go: goList,
+        projects: allProjects, cli, go: goList,
         debug: startDebug, report
     });
 
@@ -142,8 +156,6 @@ export function activate(context: vscode.ExtensionContext) {
             clearTimeout(suggestionTimer);
             clearTimeout(refreshTimer);
             changedFiles.clear();
-            launcherChecks.clear();
-            initializations.clear();
             for (const timer of checkTimers.values()) { clearTimeout(timer); }
             for (const source of checks.values()) { source.cancel(); source.dispose(); }
             checkTimers.clear(); checks.clear(); discoveries.clear(); routeDiagnostics.clear();
@@ -170,7 +182,6 @@ function invalidate() {
     projectGeneration++;
     clearTimeout(refreshTimer);
     changedFiles.clear();
-    launcherChecks.clear();
     discoveries.clear();
     for (const source of checks.values()) { source.cancel(); }
     for (const timer of checkTimers.values()) { clearTimeout(timer); }
@@ -212,11 +223,17 @@ function registerWarningHighlighting(context: vscode.ExtensionContext) {
 
 function cliArgs(project: Project, [action, ...rest]: string[]): string[] {
     const flags = projectFlags.has(action) ? project.buildFlags : [];
-    return ['run', cliPackage, action, ...flags, ...rest];
+    return [action, ...flags, ...rest];
 }
 
-function cli(project: Project, args: string[], options?: ProcessOptions): Promise<string> {
-    return runner.run(project.cwd, cliArgs(project, args), options);
+function resolveCli(project: Project): Promise<string> {
+    if (disposed || !vscode.workspace.isTrusted) { throw new vscode.CancellationError(); }
+    return locator.resolve(project.cwd);
+}
+
+async function cli(project: Project, args: string[], options?: ProcessOptions): Promise<string> {
+    const executable = await resolveCli(project);
+    return runner.run(project.cwd, cliArgs(project, args), options, executable);
 }
 
 function goList(project: Project, args: string[], options?: ProcessOptions): Promise<string> {
@@ -288,66 +305,14 @@ function preferredProject(projects: Project[], file?: string): Project | undefin
     return projects.filter(project => within(project.cwd, file)).sort((a, b) => b.cwd.length - a.cwd.length)[0];
 }
 
-// Share only in-flight queries. Recheck after installation or a version change.
-function checkLauncher(project: Project): Promise<boolean> {
-    const key = keyPath(project.cwd);
-    const pending = launcherChecks.get(key);
-    if (pending) { return pending; }
-    const check = cli(project, ['check-launcher'], { quiet: true }).then(text => {
-        const status = text.trim();
-        if (status === 'up-to-date') { return true; }
-        if (status === 'outdated') { return false; }
-        throw new Error(`Unexpected launcher status: ${status}`);
-    }).finally(() => {
-        if (launcherChecks.get(key) === check) { launcherChecks.delete(key); }
-    });
-    launcherChecks.set(key, check);
-    return check;
-}
-
-async function installIfNeeded(project: Project): Promise<boolean> {
-    if (await checkLauncher(project)) { return true; }
-    // Older project CLIs also write .run on plain init. Never run that mode
-    // automatically. Run, build, debug and test can still invoke the CLI directly.
-    const help = await cli(project, ['help'], { quiet: true });
-    if (!help.includes('--goland')) { return false; }
-    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Initializing GBL launcher...' }, async () => {
-        const result = await cli(project, ['init']);
-        launcherChecks.delete(keyPath(project.cwd));
-        if (!(await checkLauncher(project))) { throw new Error('GBL launcher was not updated successfully.'); }
-        if (result.includes('Open a new terminal')) {
-            void vscode.window.showInformationMessage('GBL launcher is ready. Restart VS Code or your terminal to use the global gbl command after the PATH change.');
-        }
-    });
-    return true;
-}
-
-async function ensureLauncher(project: Project, explicit = false): Promise<void> {
-    const key = keyPath(project.cwd);
-    let pending = initializations.get(key);
-    if (!pending) {
-        pending = installIfNeeded(project).finally(() => {
-            if (initializations.get(key) === pending) { initializations.delete(key); }
-        });
-        initializations.set(key, pending);
-    }
-    const ready = await pending;
-    if (disposed) { throw new vscode.CancellationError(); }
-    if (statusProject === key) { showLauncherStatus(ready); }
-    if (!ready && explicit) {
-        void vscode.window.showWarningMessage('This project uses an older GBL CLI. Update GBL to install the launcher without creating GoLand files.');
-    }
-}
-
-function showLauncherStatus(current: boolean) {
-    statusBar.text = current ? '$(check) GBL' : '$(warning) GBL: Launcher needs initialization';
-    statusBar.tooltip = current ? 'Run the GBL application' : 'Initialize or update the global GBL launcher';
-    statusBar.command = current ? 'gbl.run' : 'gbl.install';
+function showCliStatus(executable: string) {
+    statusBar.text = '$(check) GBL';
+    statusBar.tooltip = `Run the GBL application with ${executable}`;
+    statusBar.command = 'gbl.run';
 }
 
 async function detectProject() {
     const request = ++detection;
-    statusProject = undefined;
     statusBar.command = undefined;
     statusBar.tooltip = undefined;
     await vscode.commands.executeCommand('setContext', 'gbl:isGblProject', false);
@@ -361,14 +326,14 @@ async function detectProject() {
         const project = preferredProject(projects, file) ?? projects[0];
         await vscode.commands.executeCommand('setContext', 'gbl:isGblProject', true);
         if (disposed || request !== detection) { return; }
-        statusBar.text = '$(loading~spin) GBL: Checking launcher';
-        statusProject = keyPath(project.cwd);
-        const current = await checkLauncher(project);
+        statusBar.text = '$(loading~spin) GBL: Checking CLI';
+        statusBar.command = 'gbl.install';
+        const executable = await resolveCli(project);
         if (disposed || request !== detection) { return; }
-        showLauncherStatus(current);
+        showCliStatus(executable);
     } catch (error) {
         if (disposed || request !== detection) { return; }
-        statusBar.text = '$(error) GBL: Project check failed';
+        statusBar.text = statusBar.command === 'gbl.install' ? '$(error) GBL: Retry CLI setup' : '$(error) GBL: Project check failed';
         statusBar.tooltip = error instanceof Error ? error.message : String(error);
     }
 }
@@ -445,7 +410,7 @@ async function checkRoutes(project: Project, notify = false) {
     const entries = new Map<string, vscode.Diagnostic[]>();
     try {
         await cli(project, ['test-source'], { token: source.token, quiet: true, onStdout: () => {} });
-        if (notify) { void vscode.window.showInformationMessage('GBL route check passed.'); }
+        if (notify) { void vscode.window.showInformationMessage('GBL annotations passed. The application checks route conflicts at startup.'); }
     } catch (error) {
         if (error instanceof vscode.CancellationError || source.token.isCancellationRequested) { return; }
         const text = error instanceof Error ? error.message : String(error);
@@ -456,7 +421,6 @@ async function checkRoutes(project: Project, notify = false) {
             if (!location) { continue; }
             const diagnostic = new vscode.Diagnostic(location.range, match[4], vscode.DiagnosticSeverity.Error);
             diagnostic.source = 'GBL';
-            if (match[4].startsWith('duplicate ')) { diagnostic.code = 'duplicate-route'; }
             const first = /\(first declared at (.+?\.go):(\d+):(\d+)\)/.exec(match[4]);
             if (first) {
                 const previous = await sourceLocation(first[1], Number(first[2]), Number(first[3]), project.cwd);

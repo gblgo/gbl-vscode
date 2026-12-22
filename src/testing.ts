@@ -4,7 +4,6 @@ import { debugTestName, keyPath, moduleFile, packageObjects, ProcessOptions, Pro
 
 export interface TestingHost {
     projects(): Promise<Project[]>;
-    initialize(project: Project): Promise<void>;
     cli(project: Project, args: string[], options?: ProcessOptions): Promise<string>;
     go(project: Project, args: string[], options?: ProcessOptions): Promise<string>;
     debug(project: Project, packageDir: string, filter?: string, token?: vscode.CancellationToken): Promise<boolean>;
@@ -848,7 +847,6 @@ export function registerTesting(context: vscode.ExtensionContext, host: TestingH
             checkCancellation(op.token);
             plans = await plansFor(request, op.token);
             plans.forEach(plan => enqueue(plan, run));
-            const initialized = new Set<string>();
             for (const plan of plans) {
                 checkCancellation(op.token);
                 if (plan.names.size === 0 && plan.pkg.item.children.size > 0) {
@@ -859,11 +857,6 @@ export function registerTesting(context: vscode.ExtensionContext, host: TestingH
                     if (debug) {
                         await debugPackage(plan, run, op.token);
                     } else {
-                        const project = plan.pkg.root.project;
-                        if (!initialized.has(project.cwd)) {
-                            await host.initialize(project);
-                            initialized.add(project.cwd);
-                        }
                         await runPackage(plan, run, op.token);
                     }
                 } catch (error) {
