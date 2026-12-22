@@ -3,6 +3,7 @@
 .github/**
 .idea/**
 src/**
+test/**
 .gitignore
 .yarnrc
 vsc-extension-quickstart.md
