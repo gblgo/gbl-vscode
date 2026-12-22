@@ -5,7 +5,6 @@ export const framework = 'github.com/gblgo/gbl';
 export const cliPackage = 'github.com/gblgo/cli/cmd/gbl';
 export const workspacePattern = '**/{*.go,go.mod,go.sum,go.work,go.work.sum}';
 export const moduleFile = /^go\.(mod|sum|work|work\.sum)$/;
-export const debugTestName = (dir: string) => `GBL Debug Tests: ${dir}`;
 
 export interface Project {
     folder: vscode.WorkspaceFolder;

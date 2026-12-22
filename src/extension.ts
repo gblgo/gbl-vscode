@@ -3,7 +3,8 @@ import * as path from 'path';
 import { GoRunner } from './process';
 import { registerTesting } from './testing';
 import { CliLocator } from './cli';
-import { debugTestName, framework, moduleFile, packageObjects, ProcessOptions, Project, within, workspacePattern } from './go';
+import { applications, gblConfigurations, launchName, nativeConfiguration, owningProject, plainConfigurations } from './launchers';
+import { framework, moduleFile, packageObjects, ProcessOptions, Project, within, workspacePattern } from './go';
 
 const projectFlags = new Set(['run', 'build', 'test', 'test-source', 'debug-flags']);
 const refreshDelayMs = 100;
@@ -78,7 +79,7 @@ export function activate(context: vscode.ExtensionContext) {
                     action === 'test' ? ['test', './...'] :
                         ['build', '-o', process.platform === 'win32' ? 'app.exe' : 'app', '.'];
                 const task = new vscode.Task(
-                    { type: 'gbl', action }, project.folder, `GBL ${action}`, 'GBL',
+                    { type: 'gbl', action }, project.folder, launchName(project, action === 'run' ? 'Run' : action === 'test' ? 'Test' : 'Build'), 'GBL',
                     new vscode.ProcessExecution(executable, cliArgs(project, args), { cwd: project.cwd }), '$go'
                 );
                 task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Dedicated, clear: true };
@@ -107,30 +108,46 @@ export function activate(context: vscode.ExtensionContext) {
         }
     }));
 
+    // Supplying suggestions must never prompt to choose a GBL app in a plain Go folder.
+    async function suggestions(folder: vscode.WorkspaceFolder | undefined, dynamic: boolean) {
+        if (!vscode.workspace.isTrusted || disposed) { return []; }
+        const active = vscode.window.activeTextEditor?.document;
+        const selected = folder ?? (active && vscode.workspace.getWorkspaceFolder(active.uri)) ??
+            (vscode.workspace.workspaceFolders?.length === 1 ? vscode.workspace.workspaceFolders[0] : undefined);
+        try {
+            const projects = selected ? await folderProjects(selected) : await allProjects();
+            if (projects.length) { return projects.flatMap(project => gblConfigurations(project, !dynamic)); }
+            if (!dynamic || !selected || selected.uri.scheme !== 'file') { return []; }
+            const root = selected.uri.fsPath;
+            const file = active?.languageId === 'go' && within(root, active.uri.fsPath) ? active.uri.fsPath : undefined;
+            if (!file && !(await vscode.workspace.findFiles(new vscode.RelativePattern(selected, '**/*.go'), '**/vendor/**', 1)).length) {
+                return [];
+            }
+            return plainConfigurations(selected, file ? path.dirname(file) : root);
+        } catch (error) {
+            if (!(error instanceof vscode.CancellationError)) { output.appendLine(String(error)); }
+            return [];
+        }
+    }
+
     const provider: vscode.DebugConfigurationProvider = {
-        async provideDebugConfigurations(folder) {
-            if (!vscode.workspace.isTrusted) { return []; }
-            try {
-                const project = await selectProject(folder);
-                return [
-                    { type: 'go', request: 'launch', name: 'GBL', mode: 'debug', program: project.cwd, __gbl: true },
-                    { type: 'go', request: 'launch', name: 'GBL Tests', mode: 'test', program: project.cwd, __gbl: true }
-                ];
-            } catch (error) { report(error); return []; }
-        },
+        provideDebugConfigurations: folder => suggestions(folder, false),
         async resolveDebugConfigurationWithSubstitutedVariables(folder, config, token) {
             if (!config.__gbl || config.__gblPrepared) { return config; }
             try {
                 if (!trusted() || !(await vscode.workspace.saveAll(false))) { return undefined; }
                 if (token?.isCancellationRequested) { return undefined; }
-                const project = await selectProject(folder, config.__gblProgram ?? config.program);
+                const projects = folder ? await folderProjects(folder) : await allProjects();
+                const program = path.resolve(folder?.uri.fsPath ?? '.', config.__gblProgram ?? config.program ?? '.');
+                const project = owningProject(projects, program);
+                if (!project) { return nativeConfiguration(config); }
                 return await prepareDebug(project, config, token);
             } catch (error) { report(error); return undefined; }
         }
     };
     context.subscriptions.push(vscode.debug.registerDebugConfigurationProvider('go', provider));
     context.subscriptions.push(vscode.debug.registerDebugConfigurationProvider('go', {
-        provideDebugConfigurations: provider.provideDebugConfigurations
+        provideDebugConfigurations: folder => suggestions(folder, true)
     }, vscode.DebugConfigurationProviderTriggerKind.Dynamic));
 
     registerTesting(context, {
@@ -260,14 +277,14 @@ async function folderProjects(folder: vscode.WorkspaceFolder): Promise<Project[]
                 throw error;
             }
             if (selected.Path !== framework) { return []; }
-            const packages = packageObjects<{ Dir: string; Name: string; Module?: { Dir: string }; Error?: { Err: string } }>(
-                await runner.run(root, ['list', '-find', '-e', '-json=Dir,Name,Module,Error', ...buildFlags, configured ? '.' : './...'], { quiet: true })
+            const packages = packageObjects<{ Dir: string; Name: string; Module?: { Dir: string }; Deps?: string[]; Error?: { Err: string } }>(
+                await runner.run(root, ['list', '-e', '-json=Dir,Name,Module,Error,Deps', ...buildFlags, configured ? '.' : './...'], { quiet: true })
             );
-            const main = packages.filter(pkg => pkg.Name === 'main' && pkg.Dir && within(root, pkg.Dir));
+            const main = applications(folder, root, buildFlags, packages);
             if (configured && !main.length) {
-                throw new Error(packages[0]?.Error?.Err || 'GBL applicationDirectory must contain a main package.');
+                throw new Error(packages[0]?.Error?.Err || 'GBL applicationDirectory must contain a main package that uses GBL.');
             }
-            return main.map(pkg => ({ folder, cwd: pkg.Dir, moduleRoot: pkg.Module?.Dir ?? root, buildFlags }));
+            return main;
         })();
         discoveries.set(key, pending);
         pending.catch(() => { if (discoveries.get(key) === pending) { discoveries.delete(key); } });
@@ -289,7 +306,8 @@ async function allProjects(): Promise<Project[]> {
 async function selectProject(folder?: vscode.WorkspaceFolder, program?: string): Promise<Project> {
     const projects = folder ? await folderProjects(folder) : await allProjects();
     if (!projects.length) { throw new Error('Open a Go module that depends on GBL and contains an application main package.'); }
-    const match = preferredProject(projects, program ?? vscode.window.activeTextEditor?.document.uri.fsPath);
+    const file = program ?? vscode.window.activeTextEditor?.document.uri.fsPath;
+    const match = file && owningProject(projects, file);
     if (match) { return match; }
     if (projects.length === 1) { return projects[0]; }
     const choice = await vscode.window.showQuickPick(projects.map(project => ({
@@ -300,11 +318,6 @@ async function selectProject(folder?: vscode.WorkspaceFolder, program?: string):
     return choice.project;
 }
 
-function preferredProject(projects: Project[], file?: string): Project | undefined {
-    if (!file) { return undefined; }
-    return projects.filter(project => within(project.cwd, file)).sort((a, b) => b.cwd.length - a.cwd.length)[0];
-}
-
 function showCliStatus(executable: string) {
     statusBar.text = '$(check) GBL';
     statusBar.tooltip = `Run the GBL application with ${executable}`;
@@ -313,6 +326,7 @@ function showCliStatus(executable: string) {
 
 async function detectProject() {
     const request = ++detection;
+    statusBar.hide();
     statusBar.command = undefined;
     statusBar.tooltip = undefined;
     await vscode.commands.executeCommand('setContext', 'gbl:isGblProject', false);
@@ -323,7 +337,9 @@ async function detectProject() {
         if (disposed || request !== detection) { return; }
         if (!projects.length) { statusBar.text = 'GBL: Not a GBL application'; return; }
         const file = vscode.window.activeTextEditor?.document.uri.fsPath;
-        const project = preferredProject(projects, file) ?? projects[0];
+        const project = file && vscode.window.activeTextEditor?.document.languageId === 'go' ? owningProject(projects, file) : projects[0];
+        if (!project) { return; }
+        statusBar.show();
         await vscode.commands.executeCommand('setContext', 'gbl:isGblProject', true);
         if (disposed || request !== detection) { return; }
         statusBar.text = '$(loading~spin) GBL: Checking CLI';
@@ -580,7 +596,7 @@ async function startDebug(project: Project, packageDir: string, filter?: string,
     const testing = filter !== undefined || packageDir !== project.cwd;
     if (token?.isCancellationRequested) { throw new vscode.CancellationError(); }
     return vscode.debug.startDebugging(project.folder, {
-        type: 'go', request: 'launch', name: testing ? debugTestName(packageDir) : 'GBL',
+        type: 'go', request: 'launch', name: launchName(project, testing ? 'Test' : 'Debug', packageDir),
         mode: testing ? 'test' : 'debug', program: packageDir, __gblProgram: packageDir,
         args: testing && filter ? ['-test.run', filter] : [], __gbl: true
     });
