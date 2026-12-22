@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import { debugTestName, keyPath, moduleFile, packageObjects, ProcessOptions, Project, within, workspacePattern } from './go';
+import { launchName } from './launchers';
+import { keyPath, moduleFile, packageObjects, ProcessOptions, Project, within, workspacePattern } from './go';
 
 export interface TestingHost {
     projects(): Promise<Project[]>;
@@ -388,9 +389,7 @@ export function registerTesting(context: vscode.ExtensionContext, host: TestingH
                     let root = roots.get(id);
                     const flagsChanged = root && JSON.stringify(root.project.buildFlags) !== JSON.stringify(project.buildFlags);
                     if (!root) {
-                        const suffix = path.relative(project.folder.uri.fsPath, project.cwd);
-                        const item = controller.createTestItem(id, suffix ? `${project.folder.name}: ${suffix}` : project.folder.name,
-                            vscode.Uri.file(project.cwd));
+                        const item = controller.createTestItem(id, launchName(project, 'Test'), vscode.Uri.file(project.cwd));
                         item.description = project.cwd;
                         item.canResolveChildren = true;
                         root = { kind: 'root', item, project, packages: new Map(), loaded: false };
@@ -457,6 +456,8 @@ export function registerTesting(context: vscode.ExtensionContext, host: TestingH
         }
     };
     controller.refreshHandler = token => refresh(token).catch(reportUnlessCancelled);
+    // Populate the Testing view on activation, before the first edit or manual refresh.
+    void refresh().catch(reportUnlessCancelled);
 
     function ensureCase(pkg: Package, name: string): vscode.TestItem {
         let collection = pkg.item.children;
@@ -761,7 +762,7 @@ export function registerTesting(context: vscode.ExtensionContext, host: TestingH
     async function debugPackage(plan: Plan, run: vscode.TestRun, token: vscode.CancellationToken): Promise<void> {
         checkCancellation(token);
         // Match the captured session ID rather than whichever session is active.
-        const name = debugTestName(plan.pkg.dir);
+        const name = launchName(plan.pkg.root.project, 'Test', plan.pkg.dir);
         let session: vscode.DebugSession | undefined;
         let timer: ReturnType<typeof setTimeout> | undefined;
         let settle!: () => void;
@@ -840,7 +841,10 @@ export function registerTesting(context: vscode.ExtensionContext, host: TestingH
             return;
         }
         if (!(await vscode.workspace.saveAll(false))) { return; }
-        const run = controller.createTestRun(request, debug ? 'GBL Debug Tests' : 'GBL Tests');
+        const selected = [...roots.values()].filter(root => !request.include || request.include.some(item =>
+            item.id === root.item.id || item.id.startsWith(root.item.id + '/')));
+        const title = selected.map(root => launchName(root.project, 'Test')).join(', ') || 'gbl Test';
+        const run = controller.createTestRun(request, title);
         const op = operation(token, run.token);
         let plans: Plan[] = [];
         try {

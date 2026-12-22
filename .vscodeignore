@@ -4,6 +4,7 @@
 .idea/**
 src/**
 test/**
+checks/**
 .gitignore
 .yarnrc
 vsc-extension-quickstart.md

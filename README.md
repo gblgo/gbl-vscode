@@ -46,11 +46,17 @@ Full handler snippets use `gblGet`, `gblPost`, `gblPut`, `gblPatch`,
 | GBL: Build Application | Builds `app` (`app.exe` on Windows) in the application directory |
 | GBL: Check Annotations | Checks saved route declarations and publishes source diagnostics |
 
-The Run and Debug buttons are available in Go editors. GBL also supplies dynamic
-Go debug configurations named **GBL** and **GBL Tests** in Run and Debug; no
-`launch.json` or pre-launch task is required. Other Go debug configurations remain
-unchanged. Debug preparation uses the chosen program directory, environment and
-build flags; generated source stays outside the application checkout.
+The Go editor's run menu offers **Run Application**, **Debug Application** and
+**Run Tests**. In the **Run and Debug** picker, a project named `goDemo` offers
+**gbl Run goDemo**, **gbl Debug goDemo** and **gbl Test goDemo**. The Test
+configuration targets the selected package. Use **GBL: Run Tests** to run
+`./...` across the application. The Testing view discovers packages with
+`*_test.go` files on activation.
+
+For a plain Go folder the dynamic picker offers standard Go run, debug and
+test entries. The Go extension handles these without GBL flags or CLI setup.
+A saved GBL entry falls back to Go if its program no longer uses the framework.
+No launch.json is required. Existing launch files remain unchanged.
 
 The extension discovers main packages beneath the workspace's module directory,
 including applications under `cmd/`. It prefers the application containing the
