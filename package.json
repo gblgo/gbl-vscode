@@ -41,10 +41,6 @@
   "contributes": {
     "commands": [
       {
-        "command": "gbl.install",
-        "title": "GBL: Install or Locate CLI"
-      },
-      {
         "command": "gbl.checkRoutes",
         "title": "GBL: Check Annotations"
       },

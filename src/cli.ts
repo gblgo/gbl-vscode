@@ -3,7 +3,7 @@ import * as path from 'path';
 import { cliPackage, framework, keyPath } from './go';
 
 type RunGo = (cwd: string, args: string[]) => Promise<string>;
-type Install = (cwd: string, target: string) => Promise<void>;
+type Install = (cwd: string, target: string, bin: string) => Promise<void>;
 
 const binary = process.platform === 'win32' ? 'gbl.exe' : 'gbl';
 const legacyCli = framework + '/cmd/gbl';
@@ -36,7 +36,8 @@ export class CliLocator {
     private pending?: Promise<string>;
     private selected?: { file: string; info: Stats };
 
-    constructor(private readonly go: RunGo, private readonly install: Install) {}
+    constructor(private readonly go: RunGo, private readonly install: Install,
+                private readonly configurePath?: (bin: string) => Promise<void>) {}
 
     resolve(cwd: string): Promise<string> {
         return this.pending ??= this.find(cwd).finally(() => { this.pending = undefined; });
@@ -55,10 +56,19 @@ export class CliLocator {
         const env: { GOBIN: string; GOPATH: string } =
             JSON.parse(await this.go(cwd, ['env', '-json', 'GOBIN', 'GOPATH']));
         const bins = env.GOPATH.split(path.delimiter).filter(Boolean).map(root => path.join(root, 'bin'));
-        const target = env.GOBIN || bins[0];
-        if (!target || !path.isAbsolute(target)) { throw new Error('Go did not report an absolute installation directory.'); }
-        const installed = path.join(target, binary);
+        const dir = env.GOBIN || bins[0];
+        if (!dir || !path.isAbsolute(dir)) { throw new Error('Go did not report an absolute installation directory.'); }
+        const installed = path.join(dir, binary);
+        const target = path.dirname(installed);
         const search = (process.env.PATH ?? '').split(path.delimiter).map(dir => dir.replace(/^"(.*)"$/, '$1'));
+        const onPath = new Set(search.filter(path.isAbsolute).map(keyPath));
+        // Both existing and freshly installed Go binaries reach this point only after verification.
+        const select = async (file: string, info: Stats) => {
+            const bin = path.dirname(file);
+            if (!onPath.has(keyPath(bin))) { await this.configurePath?.(bin); }
+            this.selected = { file, info };
+            return file;
+        };
         const seen = new Set<string>();
         let conflict = false;
         for (const dir of [...search, target, ...bins]) {
@@ -68,20 +78,16 @@ export class CliLocator {
             if (seen.has(key)) { continue; }
             seen.add(key);
             const info = await inspect(file, cwd, this.go);
-            if (typeof info !== 'string') {
-                this.selected = { file, info };
-                return file;
-            }
+            if (typeof info !== 'string') { return select(file, info); }
             if (key === keyPath(installed) && info === 'unrelated') { conflict = true; }
         }
         if (conflict) { throw new Error(`Cannot install GBL CLI over an unrelated file or link at ${installed}.`); }
 
-        await this.install(cwd, cliPackage + '@latest');
+        await this.install(cwd, cliPackage + '@latest', target);
         const info = await inspect(installed, cwd, this.go);
         if (typeof info === 'string') {
             throw new Error(`Go finished installation but no standalone GBL CLI was found at ${installed}.`);
         }
-        this.selected = { file: installed, info };
-        return installed;
+        return select(installed, info);
     }
 }
