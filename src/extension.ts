@@ -3,6 +3,7 @@ import * as path from 'path';
 import { GoRunner } from './process';
 import { registerTesting } from './testing';
 import { CliLocator } from './cli';
+import { updateUserPath } from './userPath';
 import { applications, gblConfigurations, launchName, nativeConfiguration, owningProject, plainConfigurations } from './launchers';
 import { framework, moduleFile, packageObjects, ProcessOptions, Project, within, workspacePattern } from './go';
 
@@ -35,15 +36,27 @@ export function activate(context: vscode.ExtensionContext) {
     runner = new GoRunner(output);
     locator = new CliLocator(
         (cwd, args) => runner.run(cwd, args, { quiet: true }),
-        async (cwd, target) => {
+        async (cwd, target, bin) => {
             await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Installing GBL CLI...' }, async () => {
                 try {
-                    await runner.run(cwd, ['install', target], { env: { GOWORK: 'off', GOFLAGS: '' } });
+                    await runner.run(cwd, ['install', target], { env: { GOWORK: 'off', GOFLAGS: '', GOBIN: bin } });
                 } catch (error) {
                     if (error instanceof vscode.CancellationError) { throw error; }
                     throw new Error(`Could not install GBL CLI with go install ${target}. ${error instanceof Error ? error.message : error}`);
                 }
             });
+        },
+        async bin => {
+            try {
+                if (await updateUserPath(runner, bin)) {
+                    void vscode.window.showInformationMessage(`Added ${bin} to your PATH. Restart your terminal or IDE and run gbl -v.`);
+                }
+            } catch (error) {
+                if (error instanceof vscode.CancellationError) { throw error; }
+                const message = `GBL CLI is available in VS Code. Could not update PATH. Add ${bin} to your user PATH manually.`;
+                output.appendLine(`${message} ${error}`);
+                void vscode.window.showWarningMessage(message);
+            }
         }
     );
     statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
@@ -54,7 +67,7 @@ export function activate(context: vscode.ExtensionContext) {
     registerWarningHighlighting(context);
 
     for (const [command, action] of [
-        ['gbl.install', undefined], ['gbl.run', 'run'], ['gbl.debug', 'debug'],
+        ['gbl.run', 'run'], ['gbl.debug', 'debug'],
         ['gbl.test', 'test'], ['gbl.build', 'build'], ['gbl.checkRoutes', 'check']
     ] as const) {
         context.subscriptions.push(vscode.commands.registerCommand(command, async () => {
@@ -70,11 +83,6 @@ export function activate(context: vscode.ExtensionContext) {
                     return;
                 }
                 const executable = await resolveCli(project);
-                if (!action) {
-                    void vscode.window.showInformationMessage(`GBL CLI is ready at ${executable}`);
-                    showCliStatus(executable);
-                    return;
-                }
                 const args = action === 'run' ? ['run', '.'] :
                     action === 'test' ? ['test', './...'] :
                         ['build', '-o', process.platform === 'win32' ? 'app.exe' : 'app', '.'];
@@ -343,13 +351,12 @@ async function detectProject() {
         await vscode.commands.executeCommand('setContext', 'gbl:isGblProject', true);
         if (disposed || request !== detection) { return; }
         statusBar.text = '$(loading~spin) GBL: Checking CLI';
-        statusBar.command = 'gbl.install';
         const executable = await resolveCli(project);
         if (disposed || request !== detection) { return; }
         showCliStatus(executable);
     } catch (error) {
         if (disposed || request !== detection) { return; }
-        statusBar.text = statusBar.command === 'gbl.install' ? '$(error) GBL: Retry CLI setup' : '$(error) GBL: Project check failed';
+        statusBar.text = '$(error) GBL: Setup failed';
         statusBar.tooltip = error instanceof Error ? error.message : String(error);
     }
 }
