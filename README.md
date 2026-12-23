@@ -39,7 +39,6 @@ Full handler snippets use `gblGet`, `gblPost`, `gblPut`, `gblPatch`,
 
 | Command | Behavior |
 | --- | --- |
-| GBL: Install or Locate CLI | Finds the standalone CLI or installs it when missing |
 | GBL: Run Application | Runs the selected application's annotated routes in a task terminal |
 | GBL: Debug Application | Starts a real Go/Delve session with generated routes and breakpoint support |
 | GBL: Run Tests | Runs `gbl test ./...` in a task terminal |
@@ -119,10 +118,18 @@ go install github.com/gblgo/cli/cmd/gbl@latest
 
 This can replace the previous GBL launcher at the Go install destination.
 An unrelated executable or link there blocks installation. Resolve the conflict
-or choose another `GOBIN` and retry **GBL: Install or Locate CLI**.
-An existing standalone CLI is reused without a version check. The extension
-does not edit PATH, change your module dependencies or run `gbl init`.
-It can run the installed CLI even when a terminal cannot find `gbl`.
+or choose another `GOBIN` and reopen the workspace.
+
+When the extension first verifies an existing or newly installed CLI, it
+automatically adds the directory containing `gbl` to your user PATH if missing.
+It reuses the verified executable on subsequent runs without reinstalling it.
+On Windows it updates the user environment. On macOS and
+Linux it updates your shell profile (Bash, Zsh, Fish or a sh login profile).
+Restart your terminal or VS Code for integrated terminals, then run `gbl -v`.
+
+If the update fails, the extension shows a warning and continues using the
+absolute executable path. It leaves module dependencies unchanged and never
+runs `gbl init`.
 
 Without this extension, `gbl init --vscode` prepares configuration files and
 adapters for the Go extension's own test and debug actions.
