@@ -21,7 +21,7 @@ In a Go line comment above a handler:
 - Type `// @` to open a dropdown with `Get`, `Post`, `Put`, `Patch`, `Delete`,
   `Head` and `Options`. No type is inserted until you choose one.
 - Continue typing to narrow the choices: `@P` still offers `Post`, `Put` and
-  `Patch`; `@Po` has only one match and completes `Post`; `@G` completes `Get`.
+  `Patch`; `@Po` has only one match and completes `Post`; `@Ge` completes `Get`.
 - Selecting or completing a type inserts its path argument with an editable
   `/path` placeholder. Existing arguments are preserved when completing a name.
 - Above `func main()`, the candidate is `Scan`; above the package declaration,
@@ -34,6 +34,19 @@ classifies them as comments. Other Go semantic highlighting remains unchanged.
 Full handler snippets use `gblGet`, `gblPost`, `gblPut`, `gblPatch`,
 `gblDelete`, `gblHead` and `gblOptions`; metadata snippets use `gblScan` and
 `gblGroup`. These prefixes do not conflict with the annotation dropdown.
+
+## Microservice annotations
+
+Complete `@Client` or `@Mapper` above an interface. Inside a client, HTTP methods
+take a path. Inside a mapper, `@Select`, `@Insert`, `@Update` and `@Delete` take
+SQL with named parameters. Above a package function, choose `@BeforeRequest`,
+`@Consumer`, `@Async`, `@Worker`, `@Transactional` or `@GlobalTransactional`.
+Completing a name preserves existing arguments, including a Seata timeout.
+
+Start from `gblClient`, `gblMapper`, `gblConsumer`, `gblTransactional` or
+`gblGlobalTransactional`, then adapt the model, SQL and service names. Use the
+matching GBL CLI and import the corresponding adapter in the application.
+The CLI generates the implementation during build and debug preparation.
 
 ## Run, build and debug
 
