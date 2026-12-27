@@ -83,5 +83,61 @@
       "package ${2:main}"
     ],
     "description": "gblGroup: Insert a route prefix and package declaration"
+  },
+  "GBL Client": {
+    "prefix": "gblClient",
+    "body": [
+      "// @Client(\"${1:user-service}\")",
+      "type UserClient interface {",
+      "    // @Get(\"/users/{id}\")",
+      "    GetUser(id int64) (*User, error)",
+      "}",
+      "",
+      "var users UserClient$0"
+    ],
+    "description": "HTTP client and package variable"
+  },
+  "GBL Mapper": {
+    "prefix": "gblMapper",
+    "body": [
+      "// @Mapper",
+      "type ${1:UserMapper} interface {",
+      "    // @Select(\"SELECT id, name FROM users WHERE id = @id\")",
+      "    Find(id int64) (*User, error)",
+      "}",
+      "",
+      "var userMapper $1$0"
+    ],
+    "description": "SQL mapper and package variable"
+  },
+  "GBL Consumer": {
+    "prefix": "gblConsumer",
+    "body": [
+      "// @Consumer(\"${1:Orders}\")",
+      "func consumeOrder(event Order) error {",
+      "    return nil",
+      "}$0"
+    ],
+    "description": "RocketMQ consumer"
+  },
+  "GBL Transactional": {
+    "prefix": "gblTransactional",
+    "body": [
+      "// @Transactional",
+      "func ${1:updateUser}(id int64) error {",
+      "    return nil",
+      "}$0"
+    ],
+    "description": "Local transaction"
+  },
+  "GBL GlobalTransactional": {
+    "prefix": "gblGlobalTransactional",
+    "body": [
+      "// @GlobalTransactional(timeout=\"30s\")",
+      "func ${1:createOrder}(id int64) error {",
+      "    return nil",
+      "}$0"
+    ],
+    "description": "Seata transaction"
   }
 }

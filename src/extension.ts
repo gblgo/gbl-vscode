@@ -1,3 +1,4 @@
+import { directivePattern, goCommentsAndLiterals, suggestions } from './annotations';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { GoRunner } from './process';
@@ -10,9 +11,6 @@ import { framework, moduleFile, packageObjects, ProcessOptions, Project, within,
 const projectFlags = new Set(['run', 'build', 'test', 'test-source', 'debug-flags']);
 const refreshDelayMs = 100;
 const routeCheckDelayMs = 500;
-const routeTypes = ['Get', 'Post', 'Put', 'Patch', 'Delete', 'Head', 'Options'];
-const directivePattern = new RegExp(`^//[ \\t]*(@(?:${routeTypes.join('|')}|Scan|Group))\\b`);
-const goCommentsAndLiterals = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|`[^`]*(?:`|$)/g;
 let output: vscode.OutputChannel;
 let runner: GoRunner;
 let statusBar: vscode.StatusBarItem;
@@ -521,7 +519,7 @@ function annotationContext(document: vscode.TextDocument, position: vscode.Posit
     if (!comment) { return undefined; }
     const after = text.slice(document.offsetAt(document.lineAt(position.line).range.end));
     const next = after.replace(/^(?:\s*\/\/[^\n]*|\s*\/\*[\s\S]*?\*\/)*/, '').trimStart();
-    const names = /^package\b/.test(next) ? ['Group'] : /^func\s+main\s*\(/.test(next) ? ['Scan'] : routeTypes;
+    const names = suggestions(text.slice(0, slash), next);
     const end = position.character + (/^[A-Za-z]*/.exec(line.slice(position.character))?.[0].length ?? 0);
     const range = new vscode.Range(position.line, position.character - prefix[1].length, position.line, end);
     return { prefix: prefix[1], names, range, hasArguments: /^\s*\(/.test(line.slice(end)) };
@@ -530,13 +528,13 @@ function annotationContext(document: vscode.TextDocument, position: vscode.Posit
 function annotationItems(document: vscode.TextDocument, position: vscode.Position): vscode.CompletionItem[] {
     const context = annotationContext(document, position);
     if (!context) { return []; }
-    return context.names.filter(name => name.toLowerCase().startsWith(context.prefix.toLowerCase())).map((name, index) => {
+    return context.names.filter(({ name }) => name.toLowerCase().startsWith(context.prefix.toLowerCase())).map(({ name, value, detail }, index) => {
         const item = new vscode.CompletionItem(`@${name}`, vscode.CompletionItemKind.Keyword);
         item.filterText = name;
         item.sortText = String(index).padStart(2, '0');
         item.range = context.range;
-        item.detail = name === 'Scan' ? 'Select additional route files' : name === 'Group' ? 'Package route prefix' : `${name.toUpperCase()} route`;
-        item.insertText = context.hasArguments ? name : new vscode.SnippetString(`${name}("\${1:${name === 'Scan' ? 'controller' : '/path'}}")`);
+        item.detail = detail;
+        item.insertText = context.hasArguments || !value ? name : new vscode.SnippetString(`${name}("\${1:${value}}")`);
         return item;
     });
 }

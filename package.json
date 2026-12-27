@@ -124,7 +124,7 @@
     "vscode:prepublish": "pnpm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "test": "pnpm run compile && node --test checks/launchers.cjs"
+    "test": "pnpm run compile && node --test checks/launchers.cjs checks/annotations.cjs"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
