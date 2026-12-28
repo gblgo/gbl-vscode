@@ -2,7 +2,7 @@
   "name": "gbl-vscode",
   "displayName": "gbl-vscode",
   "description": "VS Code development support extension for the GBL framework",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "icon": "images/icon.png",
   "packageManager": "pnpm@12.16.1",
   "publisher": "gbl-vscode",
@@ -57,6 +57,17 @@
         "icon": "$(debug-alt)"
       },
       {
+        "command": "gbl.debugServices",
+        "title": "GBL: Debug Services",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "gbl.stopServices",
+        "title": "GBL: Stop Debugging Services",
+        "enablement": "gbl:debuggingServices",
+        "icon": "$(debug-stop)"
+      },
+      {
         "command": "gbl.test",
         "title": "GBL: Run Tests",
         "icon": "$(beaker)"
@@ -68,7 +79,24 @@
       }
     ],
     "menus": {
+      "explorer/context": [
+        {
+          "command": "gbl.debugServices",
+          "when": "explorerResourceIsFolder && listMultiSelection",
+          "group": "navigation"
+        }
+      ],
       "editor/title/run": [
+        {
+          "command": "gbl.debugServices",
+          "when": "resourceLangId == go && gbl:isGblProject",
+          "group": "navigation@4"
+        },
+        {
+          "command": "gbl.stopServices",
+          "when": "gbl:debuggingServices",
+          "group": "navigation@5"
+        },
         {
           "command": "gbl.run",
           "when": "resourceLangId == go && gbl:isGblProject",
