@@ -1,4 +1,6 @@
 import { directivePattern, goCommentsAndLiterals, suggestions } from './annotations';
+import { applicationItems } from './applicationYaml';
+import { registerServices } from './services';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { GoRunner } from './process';
@@ -63,6 +65,14 @@ export function activate(context: vscode.ExtensionContext) {
     statusBar.show();
     registerAnnotationHighlighting(context);
     registerWarningHighlighting(context);
+    context.subscriptions.push(vscode.languages.registerCompletionItemProvider(
+        { scheme: 'file', pattern: '**/application*.{yaml,yml}' },
+        { provideCompletionItems: applicationItems }, ' ', '-'
+    ));
+    registerServices(context, output, (folder, root) => {
+        const tags = vscode.workspace.getConfiguration('gbl', folder.uri).get<string[]>('buildTags', []);
+        return discoverApplications(folder, root, tags.length ? [`-tags=${tags.join(',')}`] : [], false);
+    }, prepareDebug, report);
 
     for (const [command, action] of [
         ['gbl.run', 'run'], ['gbl.debug', 'debug'],
@@ -275,27 +285,31 @@ async function folderProjects(folder: vscode.WorkspaceFolder): Promise<Project[]
             const configured = settings.get<string>('applicationDirectory', '');
             const root = configured ? path.resolve(folder.uri.fsPath, configured) : folder.uri.fsPath;
             if (!within(folder.uri.fsPath, root)) { throw new Error('GBL applicationDirectory must be inside its workspace folder.'); }
-            let selected: { Path: string };
-            try {
-                selected = JSON.parse(await runner.run(root, ['list', '-m', '-json', framework], { quiet: true }));
-            } catch (error) {
-                if (error instanceof Error && /not a known dependency|cannot find main module|go\.mod file not found/.test(error.message)) { return []; }
-                throw error;
-            }
-            if (selected.Path !== framework) { return []; }
-            const packages = packageObjects<{ Dir: string; Name: string; Module?: { Dir: string }; Deps?: string[]; Error?: { Err: string } }>(
-                await runner.run(root, ['list', '-e', '-json=Dir,Name,Module,Error,Deps', ...buildFlags, configured ? '.' : './...'], { quiet: true })
-            );
-            const main = applications(folder, root, buildFlags, packages);
-            if (configured && !main.length) {
-                throw new Error(packages[0]?.Error?.Err || 'GBL applicationDirectory must contain a main package that uses GBL.');
-            }
-            return main;
+            return discoverApplications(folder, root, buildFlags, !!configured);
         })();
         discoveries.set(key, pending);
         pending.catch(() => { if (discoveries.get(key) === pending) { discoveries.delete(key); } });
     }
     return pending;
+}
+
+async function discoverApplications(folder: vscode.WorkspaceFolder, root: string, buildFlags: string[], configured: boolean) {
+    let selected: { Path: string };
+    try {
+        selected = JSON.parse(await runner.run(root, ['list', '-m', '-json', framework], { quiet: true }));
+    } catch (error) {
+        if (error instanceof Error && /not a known dependency|cannot find main module|go\.mod file not found/.test(error.message)) { return []; }
+        throw error;
+    }
+    if (selected.Path !== framework) { return []; }
+    const packages = packageObjects<{ Dir: string; Name: string; Module?: { Dir: string }; Deps?: string[]; Error?: { Err: string } }>(
+        await runner.run(root, ['list', '-e', '-json=Dir,Name,Module,Error,Deps', ...buildFlags, configured ? '.' : './...'], { quiet: true })
+    );
+    const main = applications(folder, root, buildFlags, packages);
+    if (configured && !main.length) {
+        throw new Error(packages[0]?.Error?.Err || 'GBL applicationDirectory must contain a main package that uses GBL.');
+    }
+    return main;
 }
 
 async function allProjects(): Promise<Project[]> {

@@ -1,0 +1,452 @@
+{
+  "": {
+    "gbl": { "description": "GBL application settings" }
+  },
+  "gbl": {
+    "application": { "description": "Application identity" },
+    "profiles": { "description": "Environment profile" },
+    "server": { "description": "HTTP listener and TLS" },
+    "shutdown": { "description": "Graceful shutdown" },
+    "logging": { "description": "Zap application and access logs" },
+    "cloud": { "description": "Distributed services" },
+    "datasource": { "description": "Shared database connection pool" },
+    "orm": { "description": "Object-relational mapping" },
+    "cache": { "description": "Shared cache" },
+    "observability": { "description": "Tracing and metrics" },
+    "security": { "description": "Authentication and authorization" },
+    "storage": { "description": "Object storage provider" },
+    "swagger": { "description": "OpenAPI and Swagger UI" },
+    "business": { "description": "Application-defined settings" }
+  },
+  "gbl.application": {
+    "name": { "description": "Service name for discovery and telemetry" }
+  },
+  "gbl.profiles": {
+    "active": { "description": "Profile name for application-<profile>.yaml" }
+  },
+  "gbl.server": {
+    "port": { "description": "HTTP port, 0 for an available port" },
+    "cert-file": { "description": "TLS certificate path" },
+    "key-file": { "description": "TLS private key path" },
+    "read-timeout": { "description": "Request read duration, for example 10s" },
+    "read-header-timeout": { "description": "Header read duration, for example 5s" },
+    "write-timeout": { "description": "Response write duration, for example 10s" },
+    "idle-timeout": { "description": "Keep-alive idle duration, for example 1m" }
+  },
+  "gbl.shutdown": {
+    "timeout": { "description": "Shutdown grace period, for example 10s" }
+  },
+  "gbl.logging": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "level": {
+      "description": "Minimum log level",
+      "values": [
+        "debug",
+        "info",
+        "warn",
+        "error"
+      ]
+    },
+    "format": {
+      "description": "Log encoding",
+      "values": [
+        "json",
+        "text"
+      ]
+    },
+    "console": {
+      "description": "Enable console output",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "file": { "description": "Rotating log file" },
+    "access-log": { "description": "HTTP access logging" },
+    "redact-fields": { "description": "Additional field names to redact (list)" }
+  },
+  "gbl.logging.file": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "path": { "description": "Log file path" },
+    "max-size": { "description": "Rotation size in MiB" },
+    "max-backups": { "description": "Maximum archived files" },
+    "max-age": { "description": "Maximum archive age in days" },
+    "compress": {
+      "description": "Compress archived logs",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  },
+  "gbl.logging.access-log": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  },
+  "gbl.cloud": {
+    "client": { "description": "Declarative HTTP client" },
+    "nacos": { "description": "Nacos connection and services" },
+    "sentinel": { "description": "Traffic control and circuit breakers" },
+    "rocketmq": { "description": "Messaging" },
+    "seata": { "description": "Distributed transactions" }
+  },
+  "gbl.cloud.client": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "timeout": { "description": "HTTP request timeout, for example 10s" },
+    "max-stale": { "description": "Maximum stale discovery snapshot age" },
+    "retry": { "description": "Retry policy" },
+    "instances": { "description": "Static service instances (list)" }
+  },
+  "gbl.cloud.client.retry": {
+    "max-attempts": { "description": "Attempt limit including the first request" },
+    "backoff": { "description": "Delay between attempts, for example 50ms" }
+  },
+  "gbl.cloud.client.instances": {
+    "name": { "description": "Logical service name" },
+    "address": { "description": "Hostname or IP without port" },
+    "port": { "description": "Service port" },
+    "scheme": {
+      "description": "Service protocol",
+      "values": [
+        "http",
+        "https"
+      ]
+    },
+    "id": { "description": "Instance identifier" },
+    "version": { "description": "Service version" },
+    "weight": { "description": "Relative routing weight" },
+    "unhealthy": {
+      "description": "Exclude this instance",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "metadata": { "description": "Custom instance metadata" }
+  },
+  "gbl.cloud.nacos": {
+    "server-addr": { "description": "Nacos server address, for example 127.0.0.1:8848" },
+    "namespace": { "description": "Nacos namespace ID" },
+    "username": { "description": "Nacos username" },
+    "password": { "description": "Nacos credential" },
+    "discovery": { "description": "Service discovery and registration" },
+    "config": { "description": "Remote configuration source" }
+  },
+  "gbl.cloud.nacos.config": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "data-id": { "description": "Remote YAML data ID" },
+    "group": { "description": "Configuration group" }
+  },
+  "gbl.cloud.nacos.discovery": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "group": { "description": "Service group" },
+    "cluster": { "description": "Cluster name" },
+    "register": {
+      "description": "Register this service",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "ip": { "description": "Advertised IP address" },
+    "weight": { "description": "Instance weight" },
+    "scheme": {
+      "description": "Service protocol",
+      "values": [
+        "http",
+        "https"
+      ]
+    },
+    "metadata": { "description": "Instance metadata" }
+  },
+  "gbl.cloud.sentinel": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "inbound": { "description": "Inbound traffic limits (list)" },
+    "outbound": { "description": "Outbound circuit breakers (list)" }
+  },
+  "gbl.cloud.sentinel.inbound": {
+    "method": {
+      "description": "HTTP method",
+      "values": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "HEAD",
+        "OPTIONS"
+      ]
+    },
+    "route": { "description": "Matched route template" },
+    "qps": { "description": "Requests per second" }
+  },
+  "gbl.cloud.sentinel.outbound": {
+    "service": { "description": "Target service" },
+    "errors": { "description": "Error count threshold" },
+    "window": { "description": "Statistics window duration" },
+    "open": { "description": "Circuit open duration" }
+  },
+  "gbl.cloud.rocketmq": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "endpoint": { "description": "RocketMQ proxy endpoint" },
+    "namespace": { "description": "Message namespace" },
+    "group": { "description": "Consumer group" },
+    "access-key": { "description": "Client access key" },
+    "secret-key": { "description": "Client secret key" },
+    "topics": { "description": "Subscribed or published topics (list)" },
+    "timeout": { "description": "Request timeout" },
+    "workers": { "description": "Concurrent consumers" },
+    "handler-timeout": { "description": "Maximum handling duration" },
+    "invisible-duration": { "description": "Message visibility timeout" }
+  },
+  "gbl.cloud.seata": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "config": { "description": "Seata client configuration file" },
+    "timeout": { "description": "Global transaction timeout" },
+    "mysql-dsn": { "description": "MySQL connection string" },
+    "participants": { "description": "Participating service names (list)" },
+    "accept-xid": {
+      "description": "Accept incoming transaction IDs",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  },
+  "gbl.datasource": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "driver": {
+      "description": "Registered SQL driver name",
+      "values": [
+        "mysql",
+        "pgx",
+        "sqlite3"
+      ]
+    },
+    "dsn": { "description": "Connection string or environment variable reference" },
+    "max-open-conns": { "description": "Maximum open connections" },
+    "max-idle-conns": { "description": "Maximum idle connections" },
+    "conn-max-lifetime": { "description": "Maximum connection lifetime" },
+    "conn-max-idle-time": { "description": "Maximum idle duration" },
+    "timeout": { "description": "Database check timeout" }
+  },
+  "gbl.orm": {
+    "gorm": { "description": "GORM mapping and transactions" }
+  },
+  "gbl.orm.gorm": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  },
+  "gbl.cache": {
+    "redis": { "description": "Redis connection pool" }
+  },
+  "gbl.cache.redis": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "addr": { "description": "Redis host and port" },
+    "username": { "description": "Redis username" },
+    "password": { "description": "Redis credential" },
+    "db": { "description": "Database index" },
+    "tls": {
+      "description": "Use TLS",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "pool-size": { "description": "Maximum pool size" },
+    "min-idle": { "description": "Minimum idle connections" },
+    "timeout": { "description": "Operation timeout" }
+  },
+  "gbl.observability": {
+    "otel": { "description": "OpenTelemetry tracing" },
+    "prometheus": { "description": "Prometheus metrics" }
+  },
+  "gbl.observability.otel": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "endpoint": { "description": "OTLP HTTP trace endpoint" }
+  },
+  "gbl.observability.prometheus": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "listen": { "description": "Metrics listen address" }
+  },
+  "gbl.security": {
+    "jwt": { "description": "JWT Bearer authentication" },
+    "casbin": { "description": "Casbin access policy" }
+  },
+  "gbl.security.jwt": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "issuer": { "description": "Expected issuer" },
+    "audience": { "description": "Expected audience" },
+    "algorithm": {
+      "description": "Signing algorithm",
+      "values": [
+        "RS256"
+      ]
+    },
+    "public-key": { "description": "RSA public PEM path" },
+    "private-key": { "description": "Issuer private PEM path" },
+    "expiration": { "description": "Token lifetime, for example 2h" },
+    "exclude": { "description": "Public route templates (list)" }
+  },
+  "gbl.security.casbin": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "model": { "description": "Casbin model file" },
+    "policy": { "description": "Policy CSV path or database" },
+    "exclude": { "description": "Route templates exempt from authorization (list)" }
+  },
+  "gbl.storage": {
+    "oss": { "description": "Alibaba Cloud OSS" },
+    "minio": { "description": "MinIO object storage" }
+  },
+  "gbl.storage.oss": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "region": { "description": "OSS region" },
+    "bucket": { "description": "Bucket name" },
+    "endpoint": { "description": "Custom endpoint" },
+    "path-style": {
+      "description": "Use path-style addressing",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "access-key-id": { "description": "OSS access key ID" },
+    "access-key-secret": { "description": "OSS access key secret" },
+    "session-token": { "description": "Temporary session token" }
+  },
+  "gbl.storage.minio": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "endpoint": { "description": "Host and port without scheme" },
+    "bucket": { "description": "Bucket name" },
+    "region": { "description": "Bucket region" },
+    "secure": {
+      "description": "Use HTTPS",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "access-key": { "description": "MinIO access key" },
+    "secret-key": { "description": "MinIO secret key" },
+    "session-token": { "description": "Temporary session token" }
+  },
+  "gbl.swagger": {
+    "enabled": {
+      "description": "Enable this component at startup",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    "title": { "description": "API title" },
+    "version": { "description": "API version" },
+    "path": { "description": "Swagger UI path, default /swagger" },
+    "document-path": { "description": "OpenAPI document path, default /openapi.json" }
+  }
+}

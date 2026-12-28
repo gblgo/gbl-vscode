@@ -1,4 +1,4 @@
-# GBL - Grand Blue Lore VS Code Extension
+# GBL VS Code Extension
 
 The extension runs the [standalone GBL CLI](https://github.com/gblgo/cli) by
 absolute path. Your Go module selects the framework, including local replacements.
@@ -13,6 +13,30 @@ absolute path. Your Go module selects the framework, including local replacement
 
 GBL requires the Go extension to activate. Both extensions are disabled in
 Restricted Mode. Open a trusted workspace to use GBL commands and completions.
+
+## Application configuration
+
+Open `application.yaml`, `application.yml` or a profile such as
+`application-dev.yaml`. Use **Ctrl+Space** in a block mapping under `gbl`
+to suggest properties for the current section. After a colon and a space,
+completion offers known values such as log levels and booleans. The catalog
+covers Boot, Cloud, Alibaba and Contrib. It skips existing sibling keys and
+leaves custom business settings alone. No separate YAML extension is required.
+
+## Debug several services
+
+Open a workspace containing two or more GBL main packages. Give each
+service its own listening port and configure its dependencies as usual.
+Run **GBL: Debug Services**, select the packages and confirm. Alternatively,
+select their directories together in Explorer and use the context menu.
+The picker remembers the last selection for this workspace.
+
+Each service gets a separate Go debug session, working directory and GBL
+overlay. Use the Call Stack panel to switch services and step through a
+generated client into its source. **GBL: Stop Debugging Services** stops
+only the sessions in this group. Nested modules and multiple workspace
+folders are supported. The single-application directory preference applies
+to ordinary launches. Group debugging uses all discovered services.
 
 ## Annotation editing
 
