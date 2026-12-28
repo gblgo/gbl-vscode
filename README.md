@@ -1,4 +1,4 @@
-# GBL - Grand Blue Lore VS Code Extension
+# GBL VS Code Extension
 
 The extension runs the [standalone GBL CLI](https://github.com/gblgo/cli) by
 absolute path. Your Go module selects the framework, including local replacements.
