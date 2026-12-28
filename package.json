@@ -23,6 +23,8 @@
     "workspaceContains:**/go.mod",
     "workspaceContains:**/*.go",
     "onLanguage:go",
+    "onLanguage:yaml",
+    "workspaceContains:**/application*.{yaml,yml}",
     "onDebugInitialConfigurations:go",
     "onDebugResolve:go",
     "onDebugDynamicConfigurations:go"

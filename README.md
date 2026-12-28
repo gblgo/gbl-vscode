@@ -14,6 +14,15 @@ absolute path. Your Go module selects the framework, including local replacement
 GBL requires the Go extension to activate. Both extensions are disabled in
 Restricted Mode. Open a trusted workspace to use GBL commands and completions.
 
+## Application configuration
+
+Open `application.yaml`, `application.yml` or a profile such as
+`application-dev.yaml`. Use **Ctrl+Space** in a block mapping under `gbl`
+to suggest properties for the current section. After a colon and a space,
+completion offers known values such as log levels and booleans. The catalog
+covers Boot, Cloud, Alibaba and Contrib. It skips existing sibling keys and
+leaves custom business settings alone. No separate YAML extension is required.
+
 ## Annotation editing
 
 In a Go line comment above a handler:

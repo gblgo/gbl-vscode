@@ -1,4 +1,5 @@
 import { directivePattern, goCommentsAndLiterals, suggestions } from './annotations';
+import { applicationItems } from './applicationYaml';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { GoRunner } from './process';
@@ -63,6 +64,10 @@ export function activate(context: vscode.ExtensionContext) {
     statusBar.show();
     registerAnnotationHighlighting(context);
     registerWarningHighlighting(context);
+    context.subscriptions.push(vscode.languages.registerCompletionItemProvider(
+        { scheme: 'file', pattern: '**/application*.{yaml,yml}' },
+        { provideCompletionItems: applicationItems }, ' ', '-'
+    ));
 
     for (const [command, action] of [
         ['gbl.run', 'run'], ['gbl.debug', 'debug'],
