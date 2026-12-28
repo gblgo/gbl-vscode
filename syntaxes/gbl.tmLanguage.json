@@ -11,7 +11,7 @@
       "patterns": [
         {
           "name": "comment.line.double-slash.gbl.annotation.route",
-          "begin": "(?<=//)[ \\t]*(@(?:Get|Post|Put|Patch|Delete|Head|Options|Client|BeforeRequest|Consumer|GlobalTransactional|Select|Insert|Update))\\b[ \\t]*(\\()",
+          "begin": "(?<=//)[ \\t]*(@(?:Get|Post|Put|Patch|Delete|Head|Options|Client|BeforeRequest|Consumer|GlobalTransactional|Operation|Description|Tag|Param|Response|Select|Insert|Update))\\b[ \\t]*(\\()",
           "beginCaptures": {
             "1": {
               "name": "entity.name.tag.gbl"
@@ -83,7 +83,7 @@
         },
         {
           "name": "comment.line.double-slash.gbl.annotation",
-          "match": "(?<=//)[ \\t]*(@(?:Get|Post|Put|Patch|Delete|Head|Options|Scan|Group|Client|BeforeRequest|Consumer|Async|Worker|Mapper|Select|Insert|Update|Transactional|GlobalTransactional))\\b",
+          "match": "(?<=//)[ \\t]*(@(?:Get|Post|Put|Patch|Delete|Head|Options|Scan|Group|Client|BeforeRequest|Consumer|Async|Worker|Mapper|Select|Insert|Update|Transactional|GlobalTransactional|Operation|Description|Tag|Param|Response|Hidden))\\b",
           "captures": {
             "1": {
               "name": "entity.name.tag.gbl"

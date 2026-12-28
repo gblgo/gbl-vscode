@@ -67,6 +67,12 @@ SQL with named parameters. Above a package function, choose `@BeforeRequest`,
 `@Consumer`, `@Async`, `@Worker`, `@Transactional` or `@GlobalTransactional`.
 Completing a name preserves existing arguments, including a Seata timeout.
 
+HTTP handler comments also support `@Operation`, `@Description`, `@Tag`,
+`@Param("id", "User number")`, `@Response(200, "Success")` and `@Hidden`.
+The Swagger adapter reads `doc` and `example` directly from struct fields.
+Use `@Async` for custom task submission and `@Worker` for dedicated consumer
+loops. See the [queue example](https://github.com/gblgo/examples/tree/main/microservices/governance/order-service).
+
 Start from `gblClient`, `gblMapper`, `gblConsumer`, `gblTransactional` or
 `gblGlobalTransactional`, then adapt the model, SQL and service names. Use the
 matching GBL CLI and import the corresponding adapter in the application.
