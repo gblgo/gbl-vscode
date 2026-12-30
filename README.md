@@ -67,6 +67,12 @@ take a path. Inside a mapper, `@Select`, `@Insert`, `@Update` and `@Delete` take
 SQL with named parameters. Above a package function, choose `@BeforeRequest`,
 `@Consumer`, `@Async`, `@Worker`, `@Transactional` or `@GlobalTransactional`. On a struct, `@TCC("inventory.reserve")` registers a Seata action with the GBL CLI.
 
+For RocketMQ, use `github.com/gblgo/contrib/mq/rocketmq` and complete
+`gbl.mq.rocketmq` in `application.yaml`. Use the matching CLI from source
+until v0.2.1 is published. The CLI generates subscriptions for `@Consumer`
+handlers. Existing `gbl.cloud.rocketmq` sections retain field completion
+for applications pinned to the legacy Cloud Alibaba adapter.
+
 In `application.yaml`, the plugin completes `gbl.cloud.seata.mode` and the related `postgres-dsn`, `saga-config` and `saga-resources` keys.
 Completing a name preserves existing arguments, including a Seata timeout.
 

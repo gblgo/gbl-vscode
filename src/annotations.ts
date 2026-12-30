@@ -13,7 +13,7 @@ const sql: Record<string, string> = {
 const details: Record<string, string> = {
     Group: 'Package route prefix',
     Client: 'HTTP client interface', BeforeRequest: 'Outgoing HTTP request hook',
-    Consumer: 'RocketMQ topic handler', Async: 'Task submission function',
+    Consumer: 'RocketMQ topic handler (gbl.mq.rocketmq)', Async: 'Task submission function',
     TCC: 'Seata TCC action', Worker: 'Worker loop', Mapper: 'SQL mapper interface',
     Transactional: 'Local database transaction', GlobalTransactional: 'Seata global transaction',
     Operation: 'Operation summary', Description: 'Operation description', Tag: 'Swagger group',
