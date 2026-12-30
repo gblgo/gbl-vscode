@@ -10,7 +10,7 @@ test('client and mapper snippets can share a package', () => {
 
 test('completion follows the next declaration and uses bare directives', () => {
     const names = next => suggestions('', next).map(x => x.name);
-    assert.deepEqual(names('func main()'), ['Scan']);
+    assert.deepEqual(names('func main()'), []);
     assert.deepEqual(names('package shop'), ['Group']);
     assert.deepEqual(names('type API interface {'), ['Client', 'Mapper']);
     const fn = suggestions('', 'func handle()');

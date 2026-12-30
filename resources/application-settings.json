@@ -149,6 +149,7 @@
   },
   "gbl.cloud.nacos": {
     "server-addr": { "description": "Nacos server address, for example 127.0.0.1:8848" },
+    "server-addrs": { "description": "List of Nacos host:port seeds for config and discovery. Omit server-addr." },
     "namespace": { "description": "Nacos namespace ID" },
     "username": { "description": "Nacos username" },
     "password": { "description": "Nacos credential" },
@@ -236,6 +237,7 @@
       ]
     },
     "endpoint": { "description": "RocketMQ proxy endpoint" },
+    "endpoints": { "description": "List of gRPC proxies for one RocketMQ cluster. Omit endpoint." },
     "namespace": { "description": "Message namespace" },
     "group": { "description": "Consumer group" },
     "access-key": { "description": "Client access key" },
@@ -254,9 +256,13 @@
         "false"
       ]
     },
-    "config": { "description": "Seata client configuration file" },
+    "config": { "description": "Seata SDK file with one TC or native Raft discovery" },
+    "mode": { "description": "Seata transaction mode (default at)", "values": ["at", "xa", "tcc", "saga"] },
+    "postgres-dsn": { "description": "Standalone PostgreSQL AT or XA connection string" },
+    "saga-resources": { "description": "Seata Saga JSON state machine paths (list)" },
+    "saga-config": { "description": "Native Seata Saga engine configuration file" },
     "timeout": { "description": "Global transaction timeout" },
-    "mysql-dsn": { "description": "MySQL connection string" },
+    "mysql-dsn": { "description": "Standalone MySQL AT or XA connection string" },
     "participants": { "description": "Participating service names (list)" },
     "accept-xid": {
       "description": "Accept incoming transaction IDs",
@@ -265,6 +271,12 @@
         "false"
       ]
     }
+  },
+  "gbl.datasource.sources": {},
+  "gbl.datasource.sources.*": {
+    "driver": { "description": "Inherits the default SQL driver if omitted", "values": ["mysql", "pgx", "sqlite3"] },
+    "dsn": { "description": "Primary DSN for this named source" },
+    "replicas": { "description": "Read-only replica DSNs for this source (list)" }
   },
   "gbl.datasource": {
     "enabled": {
@@ -283,6 +295,8 @@
       ]
     },
     "dsn": { "description": "Connection string or environment variable reference" },
+    "replicas": { "description": "Read-only replica DSNs for the default source (list)" },
+    "sources": { "description": "Additional named data sources with their own primary and replicas" },
     "max-open-conns": { "description": "Maximum open connections" },
     "max-idle-conns": { "description": "Maximum idle connections" },
     "conn-max-lifetime": { "description": "Maximum connection lifetime" },
@@ -312,10 +326,23 @@
         "false"
       ]
     },
-    "addr": { "description": "Redis host and port" },
+    "mode": {
+      "description": "Redis deployment mode (default standalone)",
+      "values": ["standalone", "sentinel", "cluster"]
+    },
+    "addr": { "description": "Standalone primary host:port" },
+    "addrs": { "description": "List of Redis Cluster seeds or Sentinel endpoints (host:port)" },
+    "master-name": { "description": "Primary group monitored by Redis Sentinel" },
+    "sentinel-username": { "description": "Redis Sentinel ACL username" },
+    "sentinel-password": { "description": "Redis Sentinel credential" },
+    "replica-addrs": { "description": "List of fixed standalone replica addresses (host:port)" },
+    "read-from-replicas": {
+      "description": "Prefer replicas for reads and allow replication lag",
+      "values": ["true", "false"]
+    },
     "username": { "description": "Redis username" },
     "password": { "description": "Redis credential" },
-    "db": { "description": "Database index" },
+    "db": { "description": "Database index (Cluster requires 0)" },
     "tls": {
       "description": "Use TLS",
       "values": [

@@ -69,13 +69,6 @@
     ],
     "description": "gblOptions: Insert a complete OPTIONS route handler"
   },
-  "GBL Scan": {
-    "prefix": "gblScan",
-    "body": [
-      "// @Scan(\"${1:directory}\")"
-    ],
-    "description": "gblScan: Insert a scan directive for route discovery"
-  },
   "GBL Group": {
     "prefix": "gblGroup",
     "body": [

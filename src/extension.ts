@@ -542,13 +542,14 @@ function annotationContext(document: vscode.TextDocument, position: vscode.Posit
 function annotationItems(document: vscode.TextDocument, position: vscode.Position): vscode.CompletionItem[] {
     const context = annotationContext(document, position);
     if (!context) { return []; }
-    return context.names.filter(({ name }) => name.toLowerCase().startsWith(context.prefix.toLowerCase())).map(({ name, value, detail }, index) => {
+    return context.names.filter(({ name }) => name.toLowerCase().startsWith(context.prefix.toLowerCase())).map(({ name, value, detail, snippet }, index) => {
         const item = new vscode.CompletionItem(`@${name}`, vscode.CompletionItemKind.Keyword);
         item.filterText = name;
         item.sortText = String(index).padStart(2, '0');
         item.range = context.range;
         item.detail = detail;
-        item.insertText = context.hasArguments || !value ? name : new vscode.SnippetString(`${name}("\${1:${value}}")`);
+        const template = snippet ?? (value ? `${name}("\${1:${value}}")` : undefined);
+        item.insertText = context.hasArguments || !template ? name : new vscode.SnippetString(template);
         return item;
     });
 }
