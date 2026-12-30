@@ -67,7 +67,7 @@ take a path. Inside a mapper, `@Select`, `@Insert`, `@Update` and `@Delete` take
 SQL with named parameters. Above a package function, choose `@BeforeRequest`,
 `@Consumer`, `@Async`, `@Worker`, `@Transactional` or `@GlobalTransactional`. On a struct, `@TCC("inventory.reserve")` registers a Seata action with the GBL CLI.
 
-在结构体上补全 `@TCC("inventory.reserve")`，由 GBL CLI 注册 Seata 动作。`application.yaml` 支持 `gbl.cloud.seata.mode`、`postgres-dsn`、`saga-config` 和 `saga-resources`。
+In `application.yaml`, the plugin completes `gbl.cloud.seata.mode` and the related `postgres-dsn`, `saga-config` and `saga-resources` keys.
 Completing a name preserves existing arguments, including a Seata timeout.
 
 HTTP handler comments also support `@Operation`, `@Description`, `@Tag`,
