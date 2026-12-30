@@ -11,17 +11,17 @@ const sql: Record<string, string> = {
     Delete: 'DELETE FROM users WHERE id = @id'
 };
 const details: Record<string, string> = {
-    Group: 'Package route prefix', Scan: 'Additional route files',
+    Group: 'Package route prefix',
     Client: 'HTTP client interface', BeforeRequest: 'Outgoing HTTP request hook',
     Consumer: 'RocketMQ topic handler', Async: 'Task submission function',
-    Worker: 'Worker loop', Mapper: 'SQL mapper interface',
+    TCC: 'Seata TCC action', Worker: 'Worker loop', Mapper: 'SQL mapper interface',
     Transactional: 'Local database transaction', GlobalTransactional: 'Seata global transaction',
     Operation: 'Operation summary', Description: 'Operation description', Tag: 'Swagger group',
     Param: 'Parameter description and optional example', Response: 'HTTP status and description',
     Hidden: 'Omit this operation from the API document'
 };
 const argumentsByName: Record<string, string> = {
-    Scan: 'controller', Group: '/path', Client: 'user-service', Consumer: 'Orders',
+    TCC: 'inventory.reserve', Group: '/path', Client: 'user-service', Consumer: 'Orders',
     Operation: 'Summary', Description: 'Description', Tag: 'Users'
 };
 const snippets: Record<string, string> = {
@@ -40,9 +40,10 @@ export function suggestions(before: string, next: string) {
     const kind = /@(Mapper|Client)\s+type\s+\S+\s+interface\s*\{[^{}]*$/.exec(code)?.[1];
     const mapper = kind === 'Mapper';
     const names = mapper ? Object.keys(sql) : kind === 'Client' ? routes
-        : /^package\b/.test(next) ? ['Group'] : /^func\s+main\s*\(/.test(next) ? ['Scan']
+        : /^package\b/.test(next) ? ['Group'] : /^func\s+main\s*\(/.test(next) ? []
         : /^type\s+\S+\s+interface\b/.test(next) ? interfaces
-        : /^func\b/.test(next) ? [...routes, ...functions] : [...routes, ...functions, ...interfaces];
+        : /^type\s+\S+\s+struct\b/.test(next) ? ['TCC']
+        : /^func\b/.test(next) ? [...routes, ...functions] : [...routes, ...functions, ...interfaces, 'TCC'];
     return names.map(name => ({
         name,
         snippet: snippets[name],

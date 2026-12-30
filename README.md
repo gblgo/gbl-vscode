@@ -48,23 +48,26 @@ In a Go line comment above a handler:
   `Patch`; `@Po` has only one match and completes `Post`; `@Ge` completes `Get`.
 - Selecting or completing a type inserts its path argument with an editable
   `/path` placeholder. Existing arguments are preserved when completing a name.
-- Above `func main()`, the candidate is `Scan`; above the package declaration,
-  it is `Group`. Test files, strings and block comments do not offer directives.
+- The CLI automatically discovers the entire entry package and eligible subpackages
+  in the same module. Completion offers `Group` above a package declaration.
+  It offers no directives above `func main()`, in tests, strings or block comments.
 - Undo, redo and deletion do not automatically insert a directive.
 
 Supported directives and their quoted arguments are highlighted inside line
 comments with theme-aware editor decorations, even when Go semantic highlighting
 classifies them as comments. Other Go semantic highlighting remains unchanged.
 Full handler snippets use `gblGet`, `gblPost`, `gblPut`, `gblPatch`,
-`gblDelete`, `gblHead` and `gblOptions`; metadata snippets use `gblScan` and
-`gblGroup`. These prefixes do not conflict with the annotation dropdown.
+`gblDelete`, `gblHead` and `gblOptions`. Use `gblGroup` for a package route prefix.
+These prefixes do not conflict with the annotation dropdown.
 
 ## Microservice annotations
 
 Complete `@Client` or `@Mapper` above an interface. Inside a client, HTTP methods
 take a path. Inside a mapper, `@Select`, `@Insert`, `@Update` and `@Delete` take
 SQL with named parameters. Above a package function, choose `@BeforeRequest`,
-`@Consumer`, `@Async`, `@Worker`, `@Transactional` or `@GlobalTransactional`.
+`@Consumer`, `@Async`, `@Worker`, `@Transactional` or `@GlobalTransactional`. On a struct, `@TCC("inventory.reserve")` registers a Seata action with the GBL CLI.
+
+在结构体上补全 `@TCC("inventory.reserve")`，由 GBL CLI 注册 Seata 动作。`application.yaml` 支持 `gbl.cloud.seata.mode`、`postgres-dsn`、`saga-config` 和 `saga-resources`。
 Completing a name preserves existing arguments, including a Seata timeout.
 
 HTTP handler comments also support `@Operation`, `@Description`, `@Tag`,
@@ -138,9 +141,9 @@ commands or GBL Testing profiles for annotation-aware execution.
 Route checks run after saved Go-file changes and after module/configuration
 changes. **GBL: Check Annotations** triggers an explicit check. Checks invoke the
 standalone CLI's `test-source` command without starting the server. It checks
-annotation syntax, placement, `@Scan`, package prefixes, basic path format and
+annotation syntax, placement, package prefixes, basic path format and
 handler references. It flags variadic handlers and multiple results.
-A duplicate `@Group` or `@Scan` can link to the first declaration.
+A duplicate `@Group` can link to the first declaration.
 GBL checks full path syntax, route conflicts, handler types and binding when
 the application starts. A successful annotation check only covers discovery.
 
