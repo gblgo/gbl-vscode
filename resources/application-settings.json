@@ -9,6 +9,7 @@
     "shutdown": { "description": "Graceful shutdown" },
     "logging": { "description": "Zap application and access logs" },
     "cloud": { "description": "Distributed services" },
+    "mq": { "description": "Message queues" },
     "datasource": { "description": "Shared database connection pool" },
     "orm": { "description": "Object-relational mapping" },
     "cache": { "description": "Shared cache" },
@@ -104,7 +105,6 @@
     "client": { "description": "Declarative HTTP client" },
     "nacos": { "description": "Nacos connection and services" },
     "sentinel": { "description": "Traffic control and circuit breakers" },
-    "rocketmq": { "description": "Messaging" },
     "seata": { "description": "Distributed transactions" }
   },
   "gbl.cloud.client": {
@@ -228,7 +228,10 @@
     "window": { "description": "Statistics window duration" },
     "open": { "description": "Circuit open duration" }
   },
-  "gbl.cloud.rocketmq": {
+  "gbl.mq": {
+    "rocketmq": { "description": "Apache RocketMQ 5 messaging via github.com/gblgo/contrib/mq/rocketmq" }
+  },
+  "gbl.mq.rocketmq": {
     "enabled": {
       "description": "Enable this component at startup",
       "values": [
@@ -242,7 +245,7 @@
     "group": { "description": "Consumer group" },
     "access-key": { "description": "Client access key" },
     "secret-key": { "description": "Client secret key" },
-    "topics": { "description": "Subscribed or published topics (list)" },
+    "topics": { "description": "Outbound topic allowlist. Consumers subscribe through @Consumer." },
     "timeout": { "description": "Request timeout" },
     "workers": { "description": "Concurrent consumers" },
     "handler-timeout": { "description": "Maximum handling duration" },

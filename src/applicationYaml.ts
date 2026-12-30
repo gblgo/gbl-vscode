@@ -44,7 +44,9 @@ export function applicationItems(document: vscode.TextDocument, position: vscode
     }
     if (level !== 0) { return []; }
     // A user-defined datasource name occupies exactly one mapping level.
-    const section = parents.join('.').replace(/^gbl\.datasource\.sources\.[\w-]+$/, 'gbl.datasource.sources.*');
+    // Existing Cloud Alibaba projects keep their field completions and original detail path.
+    const parent = parents.join('.');
+    const section = parent === 'gbl.cloud.rocketmq' ? 'gbl.mq.rocketmq' : parent.replace(/^gbl\.datasource\.sources\.[\w-]+$/, 'gbl.datasource.sources.*');
     const fields = Object.hasOwnProperty.call(catalog, section) ? catalog[section] : undefined;
     if (!fields) { return []; }
     for (let row = position.line + 1; row < document.lineCount; row++) {
